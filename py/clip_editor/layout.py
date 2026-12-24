@@ -127,3 +127,16 @@ class Layout:
     @classmethod
     def load(cls, path: str | Path) -> "Layout":
         return cls.from_json(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def count_columns(layout: Layout) -> int:
+    """본문이 몇 단인가 — 가로로 절반 넘게 겹치는 본문 영역은 같은 단이다."""
+    cols: list[list[int]] = []
+    for r in sorted((f.rect for f in layout.flow if f.type == "text"), key=lambda r: r.x0):
+        for c in cols:
+            if min(c[1], r.x1) - max(c[0], r.x0) > 0.5 * min(c[1] - c[0], r.x1 - r.x0):
+                c[0], c[1] = min(c[0], r.x0), max(c[1], r.x1)
+                break
+        else:
+            cols.append([r.x0, r.x1])
+    return len(cols)

@@ -70,8 +70,8 @@ self.onmessage = async (ev) => {
     const web = py.pyimport("clip_editor.web");
     let out;
     if (msg.type === "process") {
-      status("지면을 분석하고 3단으로 짜는 중 (보통 10~40초)", 4);
-      out = toPlain(web.process(msg.bytes, msg.name, key));
+      status("지면을 분석하는 중", 4);
+      out = toPlain(web.process(msg.bytes, msg.name, key, msg.mode || "edit"));
     } else if (msg.type === "relayout") {
       status("고친 영역으로 다시 짜는 중", 4);
       out = toPlain(web.rebuild_layout(msg.json, key));
@@ -82,7 +82,7 @@ self.onmessage = async (ev) => {
       joins.destroy();
     } else if (msg.type === "word") {
       const arts = py.toPy(msg.articles);
-      out = toPlain(web.word(arts, msg.newPage));
+      out = toPlain(web.word(arts, msg.date));
       arts.destroy();
     } else if (msg.type === "restore") {
       web.restore(msg.bytes, msg.name, key, msg.json);

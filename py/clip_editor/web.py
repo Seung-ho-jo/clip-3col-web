@@ -18,7 +18,9 @@ import tempfile
 from PIL import Image
 
 from .compose import Options, build
-from .detect import detect
+from .detect import detect, estimate_char_h
+from .imageops import Page
+from .layout import count_columns
 from .report import to_markdown
 
 _state: dict = {}
@@ -80,6 +82,7 @@ def _run(key: str, layout, preview: Image.Image | None) -> dict:
         "layout_json": json.dumps(layout.to_json(), ensure_ascii=False, indent=2),
         "ok": bool(rep["verification"]["ok"]),
         "char_h": int(rep.get("char_h", 0)),
+        "cols": count_columns(layout),
         "size": [res.image.width, res.image.height],
         "joins": joins,
         "summary": {
@@ -104,10 +107,22 @@ def _load(image_bytes) -> str:
 
 
 # 한 페이지에서 기사를 여러 개 다루므로, 기사마다(key) 레이아웃을 따로 기억한다.
-def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0") -> dict:
+def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode: str = "edit") -> dict:
+    """mode "auto": 본문이 3단 이하면 편집하지 않고 원본 그대로 쓴다고 알린다 (asis). "edit": 무조건 3단으로 짠다."""
     stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
     path = _load(image_bytes)
-    layout, preview = detect(path)
+    if str(mode) != "auto":
+        layout, preview = detect(path)
+    else:
+        try:
+            layout, preview = detect(path)
+            cols = count_columns(layout)
+        except Exception:  # 온라인 기사처럼 지면이 아니면 감지가 실패할 수 있다 → 원본 그대로
+            cols = 0
+        if cols <= 3:
+            page = Page(path)
+            # 가로로 넓은 지면인데 본문 단을 못 찾았으면 감지가 틀렸을 수 있다
+            return {"asis": True, "cols": cols, "char_h": estimate_char_h(page), "unsure": cols <= 1 and page.w > page.h}
     _state[str(key)] = {"layout": layout, "stem": stem}
     return _run(str(key), layout, preview)
 
@@ -141,14 +156,17 @@ def restore(image_bytes, filename: str, key: str, layout_json: str) -> None:
     _state[str(key)] = {"layout": Layout.from_json(d), "stem": stem}
 
 
-def word(articles, new_page: bool = False) -> bytes:
-    """[(png, 본문 글자 높이 px, 이름)] 를 순서대로 워드 한 파일로 — 글자 크기를 맞춘다."""
-    from .docxout import make_docx
+def word(articles, date: str) -> bytes:
+    """기사 정보(dict) 목록을 넣을 순서대로 받아 'Daily News Clipping' 양식 워드로. 필드는 docxout.Article."""
+    from .docxout import Article, make_clipping
 
     if hasattr(articles, "to_py"):
         articles = articles.to_py()
-    arts = [(bytes(a[0].to_py() if hasattr(a[0], "to_py") else a[0]), int(a[1]), str(a[2])) for a in articles]
-    return make_docx(arts, new_page=bool(new_page))
+    arts = []
+    for d in articles:
+        data = d["data"]
+        arts.append(Article(**{**d, "data": bytes(data.to_py() if hasattr(data, "to_py") else data)}))
+    return make_clipping(arts, str(date))
 
 
 def forget(key: str) -> None:
