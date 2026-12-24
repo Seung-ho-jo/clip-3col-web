@@ -39,8 +39,10 @@ async function init() {
   self.postMessage({ type: "ready" });
 }
 
+// 기사마다 key 를 붙여 보내고, 결과에도 같은 key 를 붙여 돌려준다 (한 페이지에 기사 여러 개).
 self.onmessage = async (ev) => {
   const msg = ev.data;
+  const key = msg.key || "0";
   try {
     if (msg.type === "init") {
       ready = ready || init();
@@ -52,22 +54,23 @@ self.onmessage = async (ev) => {
     let out;
     if (msg.type === "process") {
       status("지면을 분석하고 3단으로 짜는 중 (보통 10~40초)", 4);
-      out = toPlain(web.process(msg.bytes, msg.name));
+      out = toPlain(web.process(msg.bytes, msg.name, key));
     } else if (msg.type === "relayout") {
       status("고친 영역으로 다시 짜는 중", 4);
-      out = toPlain(web.rebuild_layout(msg.json));
-    } else if (msg.type === "png") {
-      status("여러 장 편집 중: " + msg.name, 4);
-      out = toPlain(web.process_png(msg.bytes, msg.name));
+      out = toPlain(web.rebuild_layout(msg.json, key));
     } else if (msg.type === "rebuild") {
       status("띄어쓰기를 반영해 다시 짜는 중", 4);
       const joins = py.toPy(msg.joins);
-      out = toPlain(web.rebuild(joins));
+      out = toPlain(web.rebuild(joins, key));
       joins.destroy();
+    } else if (msg.type === "forget") {
+      web.forget(key);
+      web.destroy();
+      return;
     }
     web.destroy();
-    self.postMessage({ type: "result", data: out, kind: msg.type }, collectBuffers(out));
+    self.postMessage({ type: "result", data: out, kind: msg.type, key: msg.key }, collectBuffers(out));
   } catch (err) {
-    self.postMessage({ type: "error", message: String((err && err.message) || err) });
+    self.postMessage({ type: "error", message: String((err && err.message) || err), key: msg.key });
   }
 };

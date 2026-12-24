@@ -3,6 +3,7 @@
   import clip_editor.web as w
   out = w.process(image_bytes, "page.jpg")   # detect + build
   out = w.rebuild({"R6L8": True})             # build again with join overrides
+  (key 로 기사마다 따로 기억한다: process(bytes, name, key="a1"), rebuild(joins, key="a1"))
 
 Every image comes back as bytes so the page can show it and offer it as a file.
 """
@@ -65,11 +66,11 @@ def _joins(res, layout) -> list[dict]:
     return out
 
 
-def _run(layout, preview: Image.Image | None) -> dict:
+def _run(key: str, layout, preview: Image.Image | None) -> dict:
     res = build(layout, Options())
     rep = res.report
     joins = _joins(res, layout)
-    md = to_markdown(rep, _state["stem"] + "_3col.jpg")
+    md = to_markdown(rep, _state[key]["stem"] + "_3col.jpg")
     out = {
         "result": _jpg(res.image, 95),
         "result_png": _png(res.image),  # 화질 손실 없는 저장용
@@ -101,42 +102,34 @@ def _load(image_bytes) -> str:
     return path
 
 
-def process(image_bytes: bytes, filename: str = "page.jpg") -> dict:
-    if hasattr(image_bytes, "to_py"):  # Pyodide: JS Uint8Array → memoryview
-        image_bytes = image_bytes.to_py()
-    stem = os.path.splitext(os.path.basename(filename))[0] or "page"
-    tmp = tempfile.mkdtemp()
-    path = os.path.join(tmp, "page.png")
-    Image.open(io.BytesIO(bytes(image_bytes))).convert("RGB").save(path)
+# 한 페이지에서 기사를 여러 개 다루므로, 기사마다(key) 레이아웃을 따로 기억한다.
+def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0") -> dict:
+    stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
+    path = _load(image_bytes)
     layout, preview = detect(path)
-    _state.update(layout=layout, stem=stem)
-    return _run(layout, preview)
+    _state[str(key)] = {"layout": layout, "stem": stem}
+    return _run(str(key), layout, preview)
 
 
-def rebuild(joins: dict) -> dict:
+def rebuild(joins: dict, key: str = "0") -> dict:
     if hasattr(joins, "to_py"):
         joins = joins.to_py()
-    layout = _state["layout"]
+    layout = _state[str(key)]["layout"]
     layout.joins = {str(k): bool(v) for k, v in (joins or {}).items()}
-    return _run(layout, None)
+    return _run(str(key), layout, None)
 
 
-def rebuild_layout(layout_json: str) -> dict:
+def rebuild_layout(layout_json: str, key: str = "0") -> dict:
     """화면에서 상자를 고친 레이아웃(JSON 문자열)으로 다시 짠다."""
     from .layout import Layout
 
     d = json.loads(str(layout_json))
-    d["image"] = _state["layout"].image
+    d["image"] = _state[str(key)]["layout"].image
     layout = Layout.from_json(d)
-    _state["layout"] = layout
-    return _run(layout, None)
+    _state[str(key)]["layout"] = layout
+    return _run(str(key), layout, None)
 
 
-def process_png(image_bytes: bytes, filename: str = "page.jpg") -> dict:
-    """여러 장 한꺼번에: 자동 감지 → 편집본 PNG 와 검증 결과만 돌려준다."""
-    path = _load(image_bytes)
-    layout, _ = detect(path)
-    res = build(layout, Options())
-    v = res.report["verification"]
-    return {"png": _png(res.image), "ok": bool(v["ok"]), "size": [res.image.width, res.image.height],
-            "removed": len(res.report["removed"]), "repacked": len(res.report["repacked"])}
+def forget(key: str) -> None:
+    """목록에서 지운 기사의 기억을 비운다."""
+    _state.pop(str(key), None)
