@@ -566,6 +566,12 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
         return False
 
     body = [b for b in leaves if is_body(b)]
+    # 나란한 본문 단 두 개 이상에 걸친 넓은 글 덩어리는 도표 안의 글자다. 단으로 치면 아래 두 단을 한 단으로 삼킨다 (gmo)
+    typical = _weighted_median([(b.w, info[b]["n"]) for b in body]) or page.w
+    for b in [b for b in body if b.w > 1.6 * typical]:
+        under = sorted((o for o in body if o.w < 1.3 * typical and o.overlaps_x(b) > 0.8 * o.w), key=lambda o: o.x0)
+        if any(q.x0 >= o.x1 for o in under for q in under):
+            body.remove(b)
     other = [b for b in leaves if b not in body]
     if footer is None and body:
         bottom_y = max(b.y1 for b in body)
@@ -831,6 +837,13 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
             for f in flow:
                 if f.rect.overlaps_x(rc) > 0 and f.rect.y0 < rc.y1 + 2 and f.rect.y1 > rc.y1 + 2 * ch:
                     f.rect = Rect(f.rect.x0, rc.y1 + 2, f.rect.x1, f.rect.y1)
+
+    # 두 단에 걸친 상자는 바탕색이 없어도 도표다 → 한 단으로 줄이지 않고 아래 두 단 자리에 크게 놓는다 (gmo)
+    for f in flow:
+        if f.type == "block" and f.label == "box" and f.rect.w > 1.6 * col_w and len(detect_line_runs(tpage, f.rect)) >= 3:
+            r = f.rect
+            f.type, f.kind, f.label, f.note = "image", "graphic", "", "바탕색 없는 도표"
+            f.rect = page.clip(Rect(r.x0 - 3, r.y0 - 3, r.x1 + 3, r.y1 + 3))
 
     grow = lambda r: page.clip(Rect(r.x0 - ch // 3, r.y0 - ch // 4, r.x1 + ch // 3, r.y1 + ch // 4)) if r else r  # noqa: E731
     layout = Layout(image=path, header=grow(header), footer=grow(footer), title=title, flow=flow)
