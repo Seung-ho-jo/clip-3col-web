@@ -508,7 +508,7 @@
   function showPreview(m) {
     wordBusy = false; updateWord();
     if (m.type === "error") { $("word-note").textContent = "미리 보기를 만들지 못했습니다: " + m.message; return; }
-    const d = m.data, W = 210, H = 297, TOP = 38, box = $("pv-pages");
+    const d = m.data, W = 210, H = 297, box = $("pv-pages");
     const el = (cls, text) => { const x = document.createElement("div"); x.className = cls; if (text) x.textContent = text; return x; };
     const sheet = (label, id) => {
       const card = document.createElement(id ? "button" : "div"); card.className = "pv-card"; if (id) card.type = "button";
@@ -529,19 +529,19 @@
       p.append(toc);
     }
     d.pages.forEach((pg, i) => {
-      const a = own[pg.index], again = i && d.pages[i - 1].no === pg.no;
-      const [card, p] = sheet(`${pg.no}번${again ? " (이어짐)" : ""}`, a && a.id);
+      const a = own[pg.index];
+      const [card, p] = sheet(`${pg.no}번${pg.small ? " · 글씨 작음" : ""}`, a && a.id);
       if (!i) section(p, 30);
       for (const it of pg.items) {
         const im = document.createElement("img"), u = jpgUrl(it.img); pvUrls.push(u); im.src = u; im.alt = "";
-        im.style.width = it.w / W * 100 + "%"; im.style.left = (W - it.w) / 2 / W * 100 + "%"; im.style.top = (TOP + it.y) / H * 100 + "%"; im.style.height = it.h / H * 100 + "%";
+        im.style.width = it.w / W * 100 + "%"; im.style.left = (W - it.w) / 2 / W * 100 + "%"; im.style.top = it.y / H * 100 + "%"; im.style.height = it.h / H * 100 + "%";
         p.append(im);
       }
       if (a) { card.title = "눌러서 이 기사 고치기"; card.onclick = () => { $("pv").close(); if (!state.articles.includes(a)) return; select(a.id);
         document.querySelector(`#alist li[data-id="${a.id}"]`).scrollIntoView({ block: "center" }); pin(scrollY); }; }
     });
     const blank = headsSent.filter((a) => !a.press).length;
-    $("pv-info").textContent = `기사 ${d.toc.length}개 · ${box.children.length}쪽` + (blank ? ` · 매체가 빈 기사 ${blank}개` : "");
+    $("pv-info").textContent = `기사 ${d.toc.length}개 · ${box.children.length}쪽` + (blank ? ` · 매체가 빈 기사 ${blank}개` : "") + (d.pages.some((p) => p.small) ? " · 글씨 작음: 한 쪽에 넣으려고 그 기사만 줄였습니다" : "");
     $("pv").showModal(); $("pv-pages").scrollTop = 0;
   }
   const sentList = () => state.sent.map((id) => state.articles.find((a) => a.id === id));

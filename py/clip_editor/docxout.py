@@ -7,8 +7,9 @@
 - 첫머리에 <목차>: '▶ 식품/유통업계 관련 뉴스' 아래 '1. 제목 (매체, 지면 구분, 쪽)'. 당일 기사가 아니면 날짜도. 번호는 1, 2, 3 … 순서대로
 - 기사는 목차 순서대로 기사마다 새 쪽, 첫 기사 위에 '▶ … 관련 뉴스'
 
-본문 글자 높이를 모두 TARGET_MM 로 똑같이 맞춘다. 한 쪽보다 큰 기사는 그 기사만 쪽에 맞게 줄이고 나머지는 그대로 둔다.
-길어서 넘치는 1단짜리(온라인) 기사는 빈 줄에서 잘라 다음 쪽으로 잇는다. 기사는 쪽의 위아래 가운데에 놓는다.
+기사 하나는 반드시 한 쪽에 넣는다(여러 장을 묶은 기사도). 본문 글자 높이는 모든 기사가 똑같다: 기사들이 모두 한 쪽에 들어가는
+가장 큰 크기(최대 TARGET_MM). FLOOR_MM 보다 작아져야 들어가는 기사만 따로 줄이고 나머지는 거기에 끌려가지 않는다.
+기사는 쪽의 위아래 가운데에 놓는다.
 쪽 배치는 plan() 이 정하고, 워드(make_clipping)와 화면 미리 보기(web.preview)가 같이 쓴다.
 """
 
@@ -21,15 +22,17 @@ import zipfile
 from dataclasses import dataclass
 from xml.sax.saxutils import escape as _escape
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
 EMU_PER_MM = 36000
-BODY_W, BODY_H = 186.0, 224.0  # 기사가 쓸 수 있는 자리 (띠 아래 ~ '홍 보 팀' 위, '▶' 줄 자리는 뺌)
+BODY_W = 186.0  # 기사가 쓸 수 있는 너비 (mm)
+TOP, HEAD, END = 27.5, 10.6, 266.0  # 띠 아래 첫 줄 / 첫 기사 쪽의 '▶' 줄 높이 / '홍 보 팀' 위 끝
 SIDE = 454  # 기사는 글 여백(170mm)보다 양옆으로 8mm 씩 넓게 (twip)
-TARGET_MM = 3.3  # 본문 글자 높이 (사람이 만든 클리핑 PDF 는 3.0)
+TARGET_MM = 3.3  # 본문 글자 높이의 최대 (사람이 만든 클리핑 PDF 는 3.0)
+FLOOR_MM = 2.5  # 이보다 작아야 들어가는 기사에는 다른 기사를 맞추지 않는다
 GAP = 5.0  # 묶인 이미지 사이 (mm)
-SQUEEZE = 0.85  # 묶은 기사는 이만큼까지 줄여서 한 쪽에 들어가면 줄인다
 PINK = "E21776"
 SECTION = "식품/유통업계 관련 뉴스"
 
@@ -64,22 +67,16 @@ def _trim(img: Image.Image) -> Image.Image:
     return img.crop((max(0, xs[0] - p), max(0, ys[0] - p), min(img.width, xs[-1] + 1 + p), min(img.height, ys[-1] + 1 + p)))
 
 
-def split_rows(img: Image.Image, limit: int) -> list[Image.Image]:
-    """세로가 limit px 를 넘으면 글줄·사진을 가르지 않는 빈 줄에서 자른다."""
-    out, top = [], 0
+def glyph_h(img: Image.Image, char_h: int) -> float:
+    """본문 글자 높이를 px 소수점까지. char_h 는 정수라서 작은 지면끼리는 5% 넘게 어긋난다."""
     g = np.asarray(img.convert("L")).astype(np.int16)
-    blank = (np.abs(g - int(np.median(g))) > 40).sum(1) <= 1
-    while img.height - top > limit:
-        lo = top + int(0.45 * limit)
-        rows = np.flatnonzero(blank[lo : top + limit])
-        cut = lo + int(rows[-1]) if len(rows) else top + limit
-        out.append(img.crop((0, top, img.width, cut)))
-        top = cut
-        while top < img.height and blank[top]:
-            top += 1
-    if top < img.height:
-        out.append(img.crop((0, top, img.width, img.height)))
-    return out
+    ink = (int(np.median(g)) - g > 60).astype(np.uint8)
+    k = max(3, int(char_h * 0.7))
+    lines = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((1, k), np.uint8))
+    st = cv2.connectedComponentsWithStats(lines, connectivity=8)[2][1:]
+    hs, ws = st[:, 3], st[:, 2]
+    ok = (np.abs(hs - char_h) <= max(2, 0.12 * char_h)) & (ws >= 4 * hs)
+    return float(np.average(hs[ok], weights=ws[ok])) if ok.sum() >= 8 else float(max(1, char_h))
 
 
 FONT = '<w:rFonts w:ascii="맑은 고딕" w:eastAsia="맑은 고딕" w:hAnsi="맑은 고딕"/>'
@@ -129,56 +126,50 @@ class Placed:
 
 @dataclass
 class PagePlan:
-    no: int  # 기사 번호 (1부터)
-    index: int  # articles 에서 이 쪽 첫 그림의 자리
+    no: int  # 기사 번호 (1부터) = 쪽 순서
+    index: int  # articles 에서 이 기사 첫 그림의 자리
     title: str
     items: list  # [Placed] 위에서 아래로
+    char_mm: float  # 본문 글자 높이
+    small: bool  # 다른 기사보다 글자가 작다 (너무 커서 따로 줄인 기사)
 
     @property
     def height(self) -> float:
         return sum(p.h for p in self.items) + GAP * (len(self.items) - 1)
 
     @property
+    def start(self) -> float:
+        """기사 자리가 시작하는 높이 (종이 위 끝에서 mm)."""
+        return TOP + (HEAD if self.no == 1 else 0)
+
+    @property
     def top(self) -> float:
         """첫 그림 위에 비워 둘 높이(mm): 쪽 가운데로."""
-        return max(0.0, (BODY_H - self.height) / 2)
+        return max(0.0, (END - self.start - self.height) / 2)
 
 
 def plan(articles: list[Article]) -> list[PagePlan]:
-    """기사 그림들을 쪽에 나눠 놓는다. 기사마다 새 쪽, 묶인 이미지는 자리가 남으면 같은 쪽 아래에."""
-    pages: list[PagePlan] = []
-    no, i = 0, 0
-    while i < len(articles):
-        j = i + 1
-        while j < len(articles) and articles[j].join:
-            j += 1
-        no += 1
-        placed = []
-        for k in range(i, j):
-            a = articles[k]
-            im = Image.open(io.BytesIO(a.data), formats=("JPEG", "PNG", "WEBP", "GIF", "BMP"))
-            fmt = "JPEG" if im.format == "JPEG" else "PNG"
-            im = ImageOps.exif_transpose(im).convert("RGB")
-            if a.asis:
-                im = _trim(im)
-            split = a.asis and a.cols <= 1
-            mm = min(TARGET_MM / max(1, a.char_h), BODY_W / im.width)  # 1px 이 몇 mm 인가
-            if not split:
-                mm = min(mm, BODY_H / im.height)
-            for piece in split_rows(im, int(BODY_H / mm)) if split else [im]:
-                placed.append((k, Placed(piece, fmt, piece.width * mm, piece.height * mm)))
-        gaps, total = GAP * (j - i - 1), sum(p.h for _, p in placed)
-        if len(placed) == j - i > 1 and total > BODY_H - gaps >= SQUEEZE * total:
-            f = (BODY_H - gaps) / total
-            for _, p in placed:
-                p.w, p.h = p.w * f, p.h * f
-        first = True
-        for k, p in placed:
-            if first or pages[-1].height + GAP + p.h > BODY_H + 0.01:
-                pages.append(PagePlan(no, k, articles[i].title, []))
-            pages[-1].items.append(p)
-            first = False
-        i = j
+    """기사마다 한 쪽. 묶인 이미지는 같은 쪽 아래에 이어 붙이고, 글자 크기는 모든 기사가 똑같게."""
+    groups: list[tuple[int, list]] = []
+    for k, a in enumerate(articles):
+        im = Image.open(io.BytesIO(a.data), formats=("JPEG", "PNG", "WEBP", "GIF", "BMP"))
+        fmt = "JPEG" if im.format == "JPEG" else "PNG"
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        if a.asis:
+            im = _trim(im)
+        if not (a.join and groups):
+            groups.append((k, []))
+        groups[-1][1].append((im, fmt, glyph_h(im, a.char_h)))
+    fits = []  # 기사마다 한 쪽에 들어가는 가장 큰 글자 높이
+    for n, (_, ims) in enumerate(groups):
+        room = END - TOP - (0 if n else HEAD) - GAP * (len(ims) - 1)
+        fits.append(min(room / sum(im.height / c for im, _, c in ims), min(BODY_W * c / im.width for im, _, c in ims)))
+    size = min(TARGET_MM, min((f for f in fits if f >= FLOOR_MM), default=max(fits)))
+    pages = []
+    for n, ((k, ims), fit) in enumerate(zip(groups, fits)):
+        mm = min(size, fit)
+        items = [Placed(im, fmt, im.width / c * mm, im.height / c * mm) for im, fmt, c in ims]
+        pages.append(PagePlan(n + 1, k, articles[k].title, items, mm, mm < 0.95 * size))
     return pages
 
 

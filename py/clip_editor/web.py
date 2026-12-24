@@ -182,23 +182,23 @@ def word(articles, date: str) -> bytes:
 
 
 def preview(articles, date: str) -> dict:
-    """워드에 들어갈 모습: 목차 줄과 쪽마다 놓일 그림(작게 줄인 것)·자리(mm). 배치는 워드와 같은 plan() 을 쓴다."""
+    """워드에 들어갈 모습: 목차 줄과 쪽마다 놓일 그림(작게 줄인 것)·자리(종이 위 끝에서 mm). 배치는 워드와 같은 plan() 을 쓴다."""
     import datetime
 
-    from .docxout import BODY_H, BODY_W, GAP, PINK, SECTION, header_text, plan, toc_lines
+    from .docxout import GAP, PINK, SECTION, header_text, plan, toc_lines
 
     arts = _articles(articles)
     pages = []
     for p in plan(arts):
-        y, items = p.top, []
+        y, items = p.start + p.top, []
         for it in p.items:
             w = min(it.img.width, max(1, int(it.w * 3.4)))  # 화면에 보일 크기의 두 배쯤
             small = it.img.resize((w, max(1, round(it.img.height * w / it.img.width))), Image.LANCZOS)
             items.append({"img": _jpg(small, 82), "w": it.w, "h": it.h, "y": y})
             y += it.h + GAP
-        pages.append({"no": p.no, "index": p.index, "items": items})
+        pages.append({"no": p.no, "index": p.index, "items": items, "small": p.small})
     day = datetime.date.fromisoformat(str(date))
-    return {"head": header_text(day), "section": SECTION, "pink": "#" + PINK, "toc": toc_lines(arts, day), "pages": pages, "body": [BODY_W, BODY_H]}
+    return {"head": header_text(day), "section": SECTION, "pink": "#" + PINK, "toc": toc_lines(arts, day), "pages": pages}
 
 
 def forget(key: str) -> None:
