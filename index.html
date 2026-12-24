@@ -245,15 +245,31 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
   .alist li { padding: 4px; } .alist .nm { font-size: 0.84rem; } .alist .src, .alist .st { font-size: 0.72rem; } .alist .ops button { padding: 9px 7px; font-size: 0.76rem; }
   .info input[type=text], .info textarea { font-size: 16px; padding: 5px 8px; }
 }
+/* 로그인 */
+#login { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+#login form { width: min(320px, 100%); display: grid; gap: 12px; padding: 26px 24px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; }
+#login h1 { margin: 0 0 4px; font-size: 1.1rem; } #login label { display: grid; gap: 4px; font-size: 0.82rem; color: var(--muted); }
+#login input { font: inherit; font-size: 16px; padding: 9px 11px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }
+#login p { margin: 0; min-height: 1.4em; font-size: 0.82rem; color: var(--muted); }
+.brand h1 { display: flex; align-items: center; } #logout { margin-left: auto; font-size: 0.7rem; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div id="login" hidden>
+  <form id="login-form">
+    <h1>지면 3단 편집기</h1>
+    <label>아이디<input id="login-id" type="text" inputmode="numeric" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+    <label>비밀번호<input id="login-pw" type="password" autocomplete="current-password" required></label>
+    <button id="login-go" class="primary" type="submit">로그인</button>
+    <p id="login-msg" role="status"></p>
+  </form>
+</div>
+<div class="wrap" id="app" hidden>
   <div class="desk">
     <aside class="rail">
       <header class="brand">
         <span class="logo" aria-hidden="true">3</span>
-        <h1>지면 3단 편집기</h1>
+        <h1>지면 3단 편집기<button id="logout" class="linkish" type="button">로그아웃</button></h1>
         <p>이미지는 이 브라우저 밖으로 나가지 않습니다</p>
       </header>
 
@@ -345,9 +361,7 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
   <div id="pv-pages"></div>
 </dialog>
 
-<script src="ocr/tesseract.min.js" defer></script>
-<script src="readinfo.js" defer></script>
-<script src="app.js" defer></script>
+<script src="login.js" defer></script>
 
 </body>
 </html>

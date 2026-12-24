@@ -226,7 +226,6 @@
     ocrRun = true;
     try {
       const got = await ReadInfo.read(a.read, recognize, a.known);
-      if (!got.place && a.cols <= 1 && !a.unsure) got.place = "온라인뉴스";
       for (const k of ["title", "press", "place", "date"]) if (got[k] && !a.touched[k] && !a.known[k]) a[k] = got[k];  // 사람이 고친 칸은 그대로 둔다
       a.readNote = got.title && got.press && got.date ? "" : "읽지 못한 칸은 직접 적어 주세요.";
     } catch (e) { a.readNote = "글자를 읽지 못했습니다. 직접 적어 주세요."; console.warn(e); }
