@@ -9,7 +9,8 @@
 
 기사 하나는 반드시 한 쪽에 넣는다(여러 장을 묶은 기사도). 본문 글자 높이는 모든 기사가 똑같다: 기사들이 모두 한 쪽에 들어가는
 가장 큰 크기(최대 TARGET_MM). FLOOR_MM 보다 작아져야 들어가는 기사만 따로 줄이고 나머지는 거기에 끌려가지 않는다.
-기사는 쪽의 위아래 가운데에 놓는다.
+보통 기사는 정중앙보다 살짝 위(NORMAL_Y), 첫 기사는 '▶' 두 칸 아래(FIRST_Y)에, 큰 기사는 '홍 보 팀'을 가리더라도 띠 바로 아래부터 크게 넣는다.
+그림은 끌어 옮기기 쉽게 '텍스트 앞'으로 놓는다.
 쪽 배치는 plan() 이 정하고, 워드(make_clipping)와 화면 미리 보기(web.preview)가 같이 쓴다.
 """
 
@@ -27,9 +28,11 @@ import numpy as np
 from PIL import Image, ImageOps
 
 EMU_PER_MM = 36000
+PAGE_W = 210.0
 BODY_W = 186.0  # 기사가 쓸 수 있는 너비 (mm)
-TOP, HEAD, END = 27.5, 10.6, 266.0  # 띠 아래 첫 줄 / 첫 기사 쪽의 '▶' 줄 높이 / '홍 보 팀' 위 끝
-SIDE = 454  # 기사는 글 여백(170mm)보다 양옆으로 8mm 씩 넓게 (twip)
+TOP, HEAD, END = 27.0, 7.5, 288.0  # 띠 아래 첫 자리 / 첫 기사 쪽의 '▶' 줄 높이 / 기사가 내려갈 수 있는 끝
+TEAM = 266.0  # '홍 보 팀' 위 끝. 넘지 않아도 되는 기사는 넘지 않게 올려 놓는다
+NORMAL_Y, FIRST_Y = 64.0, 46.0  # 보통 기사(엔터 5칸쯤) / 첫 기사('▶' 다음 두 칸) 의 위 끝
 TARGET_MM = 3.0  # 본문 글자 높이의 최대 (사람이 만든 12/10·12/21 워드는 2.6~3.2, 대개 2.9 안팎)
 FLOOR_MM = 2.5  # 이보다 작아야 들어가는 기사에는 다른 기사를 맞추지 않는다
 GAP = 5.0  # 묶인 이미지 사이 (mm)
@@ -56,7 +59,7 @@ def escape(text: str) -> str:
 
 
 def _trim(img: Image.Image) -> Image.Image:
-    """바깥 흰 여백을 잘라 낸다 (원본 그대로 넣는 기사)."""
+    """바깥 흰 여백을 잘라 낸다."""
     g = np.asarray(img.convert("L")).astype(np.int16)
     paper = int(np.median(g))
     m = np.abs(g - paper) > 40
@@ -138,14 +141,10 @@ class PagePlan:
         return sum(p.h for p in self.items) + GAP * (len(self.items) - 1)
 
     @property
-    def start(self) -> float:
-        """기사 자리가 시작하는 높이 (종이 위 끝에서 mm)."""
-        return TOP + (HEAD if self.no == 1 else 0)
-
-    @property
     def top(self) -> float:
-        """첫 그림 위에 비워 둘 높이(mm): 쪽 가운데로."""
-        return max(0.0, (END - self.start - self.height) / 2)
+        """첫 그림의 위 끝 (종이 위 끝에서 mm)."""
+        first = self.no == 1
+        return max(TOP + (HEAD if first else 0), min(FIRST_Y if first else NORMAL_Y, TEAM - self.height))
 
 
 def plan(articles: list[Article]) -> list[PagePlan]:
@@ -155,11 +154,10 @@ def plan(articles: list[Article]) -> list[PagePlan]:
         im = Image.open(io.BytesIO(a.data), formats=("JPEG", "PNG", "WEBP", "GIF", "BMP"))
         fmt = "JPEG" if im.format == "JPEG" else "PNG"
         im = ImageOps.exif_transpose(im).convert("RGB")
-        if a.asis:
-            im = _trim(im)
+        c = glyph_h(im, a.char_h)  # 여백을 자르기 전에 잰다 (종이색을 알아보기 쉽게)
         if not (a.join and groups):
             groups.append((k, []))
-        groups[-1][1].append((im, fmt, glyph_h(im, a.char_h)))
+        groups[-1][1].append((_trim(im), fmt, c))
     fits = []  # 기사마다 한 쪽에 들어가는 가장 큰 글자 높이
     for n, (_, ims) in enumerate(groups):
         room = END - TOP - (0 if n else HEAD) - GAP * (len(ims) - 1)
@@ -182,15 +180,20 @@ def _toc(arts: list[Article], day: datetime.date) -> str:
     return "".join(out)
 
 
-def _drawing(rid: str, n: int, cx: int, cy: int, name: str) -> str:
+def _drawing(rid: str, n: int, p: "Placed", y: float, name: str) -> str:
+    """'텍스트 앞' 그림. 자리는 종이 기준이라 글을 고쳐도 밀리지 않는다."""
     name = escape(name)
-    return f"""<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="{name}"/>
+    cx, cy, px, py = (int(v * EMU_PER_MM) for v in (p.w, p.h, (PAGE_W - p.w) / 2, y))
+    return f"""<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{251658240 + n}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">
+<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>{px}</wp:posOffset></wp:positionH>
+<wp:positionV relativeFrom="page"><wp:posOffset>{py}</wp:posOffset></wp:positionV>
+<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{n}" name="{name}"/>
 <wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>
 <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>
 <pic:nvPicPr><pic:cNvPr id="{n}" name="{name}"/><pic:cNvPicPr/></pic:nvPicPr>
 <pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
 <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
-</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"""
+</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"""
 
 
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
@@ -223,24 +226,20 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
     if not articles:
         raise ValueError("넣을 기사가 없습니다")
     day = datetime.date.fromisoformat(date)
-    body, rels, media = [_toc(articles, day), _heading(brk=True) + _para(ppr=EXACT)], [], []
-
-    def gap(mm: float, brk: bool = False) -> str:  # 높이가 정해진 빈 줄
-        return _para(ppr=(BREAK if brk else "") + f'<w:spacing w:before="0" w:after="0" w:line="{max(20, int(mm * 1440 / 25.4))}" w:lineRule="exact"/>')
+    body, rels, media = [_toc(articles, day), _heading(brk=True)], [], []
 
     for i, page in enumerate(plan(articles)):
-        body.append(gap(page.top, brk=i > 0))
-        for k, p in enumerate(page.items):
-            if k:
-                body.append(gap(GAP))
+        y, runs = page.top, []
+        for p in page.items:
             buf = io.BytesIO()
             p.img.save(buf, p.fmt, **({"quality": 93, "subsampling": 0} if p.fmt == "JPEG" else {}))
             n = len(media) + 1
             ext = "jpeg" if p.fmt == "JPEG" else "png"
             media.append((f"word/media/image{n}.{ext}", buf.getvalue()))
             rels.append(f'<Relationship Id="img{n}" Type="{REL}/image" Target="media/image{n}.{ext}"/>')
-            ppr = f'<w:spacing w:before="0" w:after="0"/><w:ind w:left="-{SIDE}" w:right="-{SIDE}"/><w:jc w:val="center"/>'
-            body.append(_para(_drawing(f"img{n}", n, int(p.w * EMU_PER_MM), int(p.h * EMU_PER_MM), page.title or f"기사 {n}"), ppr))
+            runs.append(_drawing(f"img{n}", n, p, y, page.title or f"기사 {n}"))
+            y += p.h + GAP
+        body.append(_para("".join(runs), (BREAK if i else "") + EXACT))  # 쪽마다 빈 줄 하나에 그림을 건다
 
     doc = (f"{XML}<w:document {NS}><w:body>{''.join(body)}<w:sectPr>"
            '<w:headerReference w:type="default" r:id="hdr"/><w:footerReference w:type="default" r:id="ftr"/>'

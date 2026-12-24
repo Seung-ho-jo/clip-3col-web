@@ -60,13 +60,14 @@
     return "";
   }
   // '2026년 11월 06일 (금) 17 면' · 'B04면 (IT,과학)' · '14 (유통/소비자)' → '유통/소비자, 14면'
-  function placeIn(text) {
+  // no: 도장의 숫자를 모양으로 읽은 면 번호. 글자 인식보다 정확해서 있으면 그것을 쓴다
+  function placeIn(text, no) {
     text = text.replace(/미\s*(\d)\s*면/g, "01$1면");  // 016면의 01 을 '미'로 읽은 것
     const rest = text.replace(/20\d\d\s*[-.\/년]\s*\d{1,2}\s*[-.\/월]\s*\d{1,2}\s*일?/g, " ").replace(/\d{1,2}:\d{2}/g, " ").replace(/\([월화수목금토일]\)/g, " ");
     const m = rest.match(/([A-Z]?)0*(\d{1,3})\s*면/) || rest.match(/(?:^|\s)([A-Z]?)0*(\d{1,3})\s*\(/) || rest.match(/(?:^|\s)([A-Z]?)0*(\d{1,3})\s*$/);
-    if (!m) return "";
+    if (!m && !no) return "";
     const sec = rest.match(/\(\s*([^()\n]*[가-힣][^()\n]*?)\s*\)/);
-    let page = (m[1] || "") + m[2];
+    let page = no || (m[1] || "") + m[2];
     if (/^[68]\d\d$/.test(page)) page = "B" + String(+page.slice(1));  // B02면의 B 를 6·8 로 읽은 것
     return placeOf(sec && squash(sec[1]).replace(/^[^가-힣]{1,3},과학/, "IT,과학"), page);
   }
@@ -187,7 +188,7 @@
     const out = { title: have.title || "", press: have.press || rd.logo || "", date: have.date || "", place: have.place || "" };
     const full = (p) => p.includes(",");
     const fill = (p) => { if (p && (!out.place || (!full(out.place) && full(p) && p.endsWith(", " + out.place)))) out.place = p; };
-    if (rd.date && !(out.date && full(out.place))) { const t = (await recognize(rd.date, "6")).text; out.date = out.date || dateIn(t); fill(placeIn(t)); }
+    if (rd.date && !(out.date && full(out.place))) { const t = (await recognize(rd.date, "6")).text; out.date = out.date || dateIn(t); fill(placeIn(t, rd.page_no)); }
     if (!out.press && rd.press) out.press = nameLike((await recognize(rd.press, "7")).text);
     if (rd.title && !out.title) {
       const ls = linesOf(await recognize(rd.title, "6")).filter((l) => /[가-힣A-Za-z0-9]/.test(l.text) && l.conf > 30);

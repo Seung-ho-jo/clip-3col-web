@@ -747,7 +747,7 @@ def build(layout: Layout, opt: Options | None = None) -> Result:
             top_off[ci] += target - t
         spans = [(b, dy + (target - ink_top(b.img) if dy == 0 else 0)) for b, dy in spans]
         offs["top"] = top_off
-        y = margin
+        y = max(4, char_h // 4)  # 로고 바로 위에서 자른다 (2026-12-24 피드백)
         layout_plan: list[tuple[str, np.ndarray, int, int]] = []
         if header is not None:
             layout_plan.append(("header", header, margin, y))

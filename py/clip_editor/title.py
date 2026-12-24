@@ -133,7 +133,7 @@ def choose_break(atoms: list[TitleAtom], space: int, manual: int | None) -> tupl
     # 따옴표 밖 문장부호가 없을 때만: 닫는 따옴표 뒤 띄어쓰기 자리를 끊김 후보로
     quote_break = False
     if not cands:
-        cands = sorted(j for j in marks_after if j < n - 1 and atoms[j + 1].gap_before > 0.2 * atoms[j].band.h)
+        cands = sorted(j for j in marks_after if j < n - 1 and (atoms[j + 1].line_start or atoms[j + 1].gap_before > 0.2 * atoms[j].band.h))
         quote_break = bool(cands)
     reason = "닫는 따옴표 뒤 (따옴표 안에서는 끊지 않음)" if quote_break else "원본 문장부호(…·쉼표) 뒤"
     if not cands:

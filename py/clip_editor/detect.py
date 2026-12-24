@@ -499,6 +499,19 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
                 title = _union(title, b)
                 trow.append(b)
         leaves = [b for b in leaves if b not in trow]
+        # 원래 두세 줄인 제목: 바로 위아래에 같은 크기 글자 줄이 이어지면 모두 제목이다 (chosun_9jo, chosun_march)
+        tlh = float(np.median([info[b]["lh"] for b in trow]))
+        grown = title.h < 1.6 * tlh
+        while grown:
+            grown = False
+            for row in _rows([b for b in leaves if info[b]["n"] <= 1 and 0.85 * tlh <= info[b]["lh"] <= 1.18 * tlh and b.h < 1.4 * tlh]):
+                u = _unite(row)
+                gap = max(u.y0 - title.y1, title.y0 - u.y1)
+                if 0 <= gap < 1.0 * tlh and u.overlaps_x(title) > 0.6 * min(u.w, title.w) and abs(info[row[0]]["fill"] - info[trow[0]]["fill"]) < 0.12:
+                    title = _union(title, u)
+                    leaves = [b for b in leaves if b not in row]
+                    grown = True
+                    break
 
     # 제목 줄 안에 들어간 '그림'은 굵은 제목 글자를 그림으로 잘못 본 것이다 ('중동' — orion)
     if title is not None:
@@ -507,7 +520,8 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
 
     # 머리 괘선이 없어도 지면 맨 위에 왼쪽 매체명·오른쪽 날짜·면이 있으면 그 둘이 머리 줄이다 (lowsugar)
     if header is None and title is not None:
-        top_row = [b for b in leaves if b.y1 <= title.y0 and b.y0 < 3 * ch and b.h < 0.6 * title.h]
+        # 날짜·면은 두 줄이라 제목 한 줄보다 별로 작지 않을 수 있다. 놓치면 왼쪽 로고가 제목 꼬리표가 된다 (chosun_9jo)
+        top_row = [b for b in leaves if b.y1 <= title.y0 and b.y0 < 3 * ch and (b.h < 0.6 * title.h or (b.h < 1.8 * ch and info[b]["lh"] < 1.6 * ch))]
         if top_row:
             u = _unite(top_row)
             if u.x0 < 3 * ch and u.x1 > page.w - 3 * ch:

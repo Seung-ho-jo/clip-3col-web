@@ -60,6 +60,62 @@ def match_logo(gray: np.ndarray, logos: list[dict] | None = None) -> str:
     return name if best > 0.72 else ""
 
 
+# 날짜 도장('2026년 12월 24일 / 05면 (종합)')은 글꼴·간격이 늘 같다. 작은 숫자는 OCR 이 자주 틀려(03→09) 모양으로 직접 견준다
+STAMP_W = 117  # 날짜 줄의 글자 폭(px)
+_STAMPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stamp.json")  # {'면'·'0'…'9': 줄마다 0~9 농도}
+
+
+def stamp_line(gray: np.ndarray) -> np.ndarray | None:
+    """날짜 도장의 둘째 줄(면)을 원래 크기로. 두 줄이 아니면 None."""
+    d = np.clip(float(np.median(gray)) - gray.astype(np.float32), 0, None)
+    ys = np.flatnonzero((d > 60).any(1))
+    if not len(ys):
+        return None
+    rows = np.split(ys, np.flatnonzero(np.diff(ys) > 1) + 1)
+    rows = [r for r in rows if len(r) >= 6]
+    if len(rows) != 2:
+        return None
+    xs = np.flatnonzero((d[rows[0][0] : rows[0][-1] + 1] > 60).any(0))
+    s = STAMP_W / (xs[-1] - xs[0] + 1)
+    if not 0.4 < s < 2.5:
+        return None
+    line = np.pad(d[rows[1][0] : rows[1][-1] + 1], 4)
+    line = cv2.resize(line, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
+    return cv2.GaussianBlur(np.pad(line, ((3, 3), (22, 3))), (0, 0), 0.7).astype(np.float32)
+
+
+def _match(img: np.ndarray, glyph: np.ndarray) -> np.ndarray:
+    r = cv2.matchTemplate(img, glyph, cv2.TM_CCOEFF_NORMED)
+    r[cv2.matchTemplate(img, np.ones_like(glyph), cv2.TM_CCORR) < 5 * glyph.size] = 0  # 빈자리는 1.0 으로 나온다
+    return r
+
+
+def stamp_page(gray: np.ndarray, glyphs: dict | None = None) -> str:
+    """도장의 면 번호 두 자리. 확실하지 않거나 앞에 글자가 더 있으면(B04면) ''."""
+    line = stamp_line(gray)
+    if line is None:
+        return ""
+    if glyphs is None:
+        with open(_STAMPS, encoding="utf-8") as f:
+            glyphs = json.load(f)
+    t = {k: np.array([[int(c) for c in r] for r in v], np.float32) for k, v in glyphs.items()}
+    if any(line.shape[0] < g.shape[0] or line.shape[1] < g.shape[1] for g in t.values()):
+        return ""
+    _, best, _, (mx, my) = cv2.minMaxLoc(_match(line, t["면"]))
+    if best < 0.75 or mx < 26:
+        return ""
+
+    def digit(x: int) -> str:
+        x0, y0 = max(0, x - 1), max(0, my - 1)
+        got = sorted(((float(_match(line[y0 : my + 18, x0 : x + 9], g).max()), k) for k, g in t.items() if k != "면"), reverse=True)
+        return got[0][1] if got[0][0] > 0.8 and got[0][0] - got[1][0] > 0.05 else ""
+
+    a, b = digit(mx - 16), digit(mx - 9)
+    if not a or not b or (line[:, : mx - 18].max() > 60 and digit(mx - 23) != "0"):
+        return ""
+    return str(int(a + b)) if int(a + b) else ""
+
+
 def header_parts(page: Page, layout: Layout) -> tuple[tuple | None, tuple | None]:
     """머리 줄에서 (왼쪽 매체 로고, 오른쪽 날짜·면) 상자."""
     h = layout.header
@@ -93,6 +149,12 @@ def header_parts(page: Page, layout: Layout) -> tuple[tuple | None, tuple | None
             r = np.split(rows, cuts + 1)[0]
             c = np.flatnonzero(sub[r[0] : r[-1] + 1].any(0))
             left = (x0 + int(c[0]), y0 + int(r[0]), x0 + int(c[-1]) + 1, y0 + int(r[-1]) + 1)
+            # 로고 아래 오른쪽 끝에 두 줄짜리 날짜·면이 따로 있으면 그것이 오른쪽 상자 (chosun_march)
+            rest = sub[r[-1] + 1 :]
+            ry, rx = np.flatnonzero(rest.any(1)), np.flatnonzero(rest.any(0))
+            if len(ry) and ry[-1] - ry[0] < 1.6 * len(r) and x0 + rx[-1] > 0.93 * page.w and x0 + rx[0] > 0.35 * page.w:
+                y2 = y0 + int(r[-1]) + 1
+                right = (x0 + int(rx[0]), y2 + int(ry[0]), x0 + int(rx[-1]) + 1, y2 + int(ry[-1]) + 1)
     return left, right
 
 
@@ -107,6 +169,9 @@ def reading(page: Page, layout: Layout | None, char_h: int, cols: int) -> dict:
                 out["press"] = _crop(page, (left[0] - 4, left[1] - 4, left[2] + 4, left[3] + 4), 48 / max(8, left[3] - left[1]))
         if right:
             out["date"] = _crop(page, (right[0] - 6, right[1] - 4, right[2] + 6, right[3] + 4), min(4.0, 90 / max(8, right[3] - right[1])))
+            no = stamp_page(page.gray[max(0, right[1] - 1) : right[3] + 1, max(0, right[0] - 1) : right[2] + 1])
+            if no:
+                out["page_no"] = no
         t = layout.title
         if t is not None and cols > 1:
             lines = max(1, round(t.h / max(1, 2.6 * char_h)))

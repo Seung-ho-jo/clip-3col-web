@@ -109,6 +109,11 @@ def _load(image_bytes) -> str:
 
 
 # 한 페이지에서 기사를 여러 개 다루므로, 기사마다(key) 레이아웃을 따로 기억한다.
+def _wide(page: Page, layout) -> bool:
+    ws = sorted(f.rect.w for f in layout.flow if f.type == "text")
+    return bool(ws) and page.w > 3.8 * 1.06 * ws[len(ws) // 2]
+
+
 def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode: str = "edit") -> dict:
     """mode "auto": 본문이 3단 이하면 편집하지 않고 원본 그대로 쓴다고 알린다 (asis). "edit": 무조건 3단으로 짠다."""
     stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
@@ -121,6 +126,16 @@ def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode
             cols = count_columns(layout)
         except Exception:  # 온라인 기사처럼 지면이 아니면 감지가 실패할 수 있다 → 원본 그대로
             layout, cols = None, 0
+        # 본문은 2~3단이어도 도표·사진까지 치면 네 단 넘게 넓은 지면은 원본 그대로 넣으면 글자가 작아진다 → 3단으로 짠다
+        if 2 <= cols <= 3 and _wide(Page(path), layout):
+            _state[str(key)] = {"layout": layout, "stem": stem}
+            try:
+                out = _run(str(key), layout, preview)
+            except Exception:
+                out = {"ok": False}
+            if out["ok"]:
+                out["read"] = reading(Page(path), layout, out["char_h"], max(4, cols))
+                return out
         if cols <= 3:
             page = Page(path)
             char_h = estimate_char_h(page)
@@ -190,7 +205,7 @@ def preview(articles, date: str) -> dict:
     arts = _articles(articles)
     pages = []
     for p in plan(arts):
-        y, items = p.start + p.top, []
+        y, items = p.top, []
         for it in p.items:
             w = min(it.img.width, max(1, int(it.w * 3.4)))  # 화면에 보일 크기의 두 배쯤
             small = it.img.resize((w, max(1, round(it.img.height * w / it.img.width))), Image.LANCZOS)
