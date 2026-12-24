@@ -202,6 +202,8 @@
     for (const a of A) if (headOf(a) === me.id) persist(a);
     persistMeta(); renderList(); fillInfo();
   }
+  // 목차에 꼭 있어야 하는 것 중 빠진 것: '제목 (매체, 종합, 16면)'
+  const lacks = (a) => [!a.press && "매체", (!a.place || /^[A-Z]?\d+면$/.test(a.place.trim())) && "구분(종합·경제 등)", a.place && !/온라인/.test(a.place) && !/\d\s*면/.test(a.place) && "면"].filter(Boolean);
   const isToday = (d) => { const m = d.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/), t = new Date(); return !!m && +m[1] === t.getMonth() + 1 && +m[2] === t.getDate(); };
   // 목차에 들어가는 꼴 그대로: 날짜는 오늘 기사가 아닐 때만
   const sourceOf = (a) => [a.press, a.place, isToday(a.date) ? "" : a.date].filter(Boolean).join(", ") || (reading(a) ? "제목·매체 읽는 중" : "매체·날짜 없음");
@@ -226,8 +228,8 @@
     ocrRun = true;
     try {
       const got = await ReadInfo.read(a.read, recognize, a.known);
-      for (const k of ["title", "press", "place", "date"]) if (got[k] && !a.touched[k] && !a.known[k]) a[k] = got[k];  // 사람이 고친 칸은 그대로 둔다
-      a.readNote = got.title && got.press && got.date ? "" : "읽지 못한 칸은 직접 적어 주세요.";
+      for (const k of ["title", "press", "place", "date"]) if (got[k] && !a.touched[k] && (!a.known[k] || k === "place")) a[k] = got[k];  // 사람이 고친 칸은 그대로 둔다
+      a.readNote = "";
     } catch (e) { a.readNote = "글자를 읽지 못했습니다. 직접 적어 주세요."; console.warn(e); }
     a.read = null; ocrRun = false;
     persist(a); renderList(); if (state.cur === a.id) { fillInfo(); $("cur-name").textContent = a.title || a.name; }
@@ -524,7 +526,7 @@
     for (let i = 0; i < d.toc.length; i += PER) {
       const [, p] = sheet(d.toc.length > PER ? `목차 ${i / PER + 1}` : "목차");
       const toc = el("pv-toc");
-      d.toc.slice(i, i + PER).forEach((t, k) => { const a = headsSent[i + k], row = el(a && !a.press ? "bad" : "", `${i + k + 1}. ${t}`); toc.append(row); });
+      d.toc.slice(i, i + PER).forEach((t, k) => { const a = headsSent[i + k], row = el(a && lacks(a).length ? "bad" : "", `${i + k + 1}. ${t}`); toc.append(row); });
       if (!i) { section(p, 34); const t = el("pv-sec", "<목차>"); t.style.color = d.pink; t.style.top = 28 / H * 100 + "%"; p.append(t); }
       p.append(toc);
     }
@@ -540,8 +542,8 @@
       if (a) { card.title = "눌러서 이 기사 고치기"; card.onclick = () => { $("pv").close(); if (!state.articles.includes(a)) return; select(a.id);
         document.querySelector(`#alist li[data-id="${a.id}"]`).scrollIntoView({ block: "center" }); pin(scrollY); }; }
     });
-    const blank = headsSent.filter((a) => !a.press).length;
-    $("pv-info").textContent = `기사 ${d.toc.length}개 · ${box.children.length}쪽` + (blank ? ` · 매체가 빈 기사 ${blank}개` : "") + (d.pages.some((p) => p.small) ? " · 글씨 작음: 한 쪽에 넣으려고 그 기사만 줄였습니다" : "");
+    const blank = headsSent.filter((a) => lacks(a).length).length;
+    $("pv-info").textContent = `기사 ${d.toc.length}개 · ${box.children.length}쪽` + (blank ? ` · 노란 줄 ${blank}개는 매체·구분·면 중 빠진 것이 있습니다` : "") + (d.pages.some((p) => p.small) ? " · 글씨 작음: 한 쪽에 넣으려고 그 기사만 줄였습니다" : "");
     $("pv").showModal(); $("pv-pages").scrollTop = 0;
   }
   const sentList = () => state.sent.map((id) => state.articles.find((a) => a.id === id));
@@ -550,8 +552,8 @@
     if (m.type === "error") { $("word-note").textContent = "워드 파일을 만들지 못했습니다: " + m.message; return; }
     const name = `뉴스클리핑_${state.wordDate.slice(2).replaceAll("-", "")}.docx`;
     save(name, new Blob([m.data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }));
-    const blank = heads().filter((a) => !a.press).length;
-    $("word-note").textContent = name + " 파일을 내려받았습니다." + (blank ? ` 목차에 매체가 비어 있는 기사가 ${blank}개 있습니다.` : "");
+    const blank = heads().filter((a) => lacks(a).length).length;
+    $("word-note").textContent = name + " 파일을 내려받았습니다." + (blank ? ` 목차에 매체·구분·면 중 빠진 것이 있는 기사가 ${blank}개 있습니다.` : "");
   }
 
   // ── 목차 정보·편집 방식 ─────────────────────────────────────
@@ -560,14 +562,14 @@
     const a = current(); if (!a) return;
     $("info").hidden = !!a.part;  // 묶인 장은 첫 장의 목차 정보를 쓴다
     for (const f of FIELDS) if (document.activeElement !== $("f-" + f) || $("f-" + f).dataset.id !== a.id) { $("f-" + f).value = a[f]; $("f-" + f).dataset.id = a.id; }
-    $("info-note").textContent = reading(a) ? "빈칸을 이미지에서 읽는 중입니다." : a.readNote || "";
+    $("info-note").textContent = reading(a) ? "빈칸을 이미지에서 읽는 중입니다." : a.readNote || (lacks(a).length ? "목차에 빠진 것: " + lacks(a).join(", ") : "");
   }
   for (const f of FIELDS) $("f-" + f).addEventListener("input", () => {
     const a = current(); if (!a) return;
     a[f] = $("f-" + f).value.replace(/\s*\n\s*/g, " "); a.touched[f] = true;
     if (f === "title") { $("cur-name").textContent = a.title || a.name; document.querySelector(`[data-nm="${a.id}"]`).textContent = a.title || a.name; }
     document.querySelector(`[data-src="${a.id}"]`).textContent = sourceOf(a);
-    persist(a);
+    persist(a); fillInfo();
   });
   $("m-asis").onclick = () => {
     const a = current(); if (!a || a.mode === "asis") return;

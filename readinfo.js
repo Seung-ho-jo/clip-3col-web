@@ -68,8 +68,11 @@
     const sec = rest.match(/\(\s*([^()\n]*[가-힣][^()\n]*?)\s*\)/);
     let page = (m[1] || "") + m[2];
     if (/^[68]\d\d$/.test(page)) page = "B" + String(+page.slice(1));  // B02면의 B 를 6·8 로 읽은 것
-    return (sec ? squash(sec[1]).replace(/^[^가-힣]{1,3},과학/, "IT,과학") + ", " : "") + page + "면";
+    return placeOf(sec && squash(sec[1]).replace(/^[^가-힣]{1,3},과학/, "IT,과학"), page);
   }
+  // '경제, 19면'. 구분 안의 쉼표는 점으로 바꿔 칸이 늘어 보이지 않게 한다 (IT,과학 → IT·과학)
+  const placeOf = (sec, page) => (sec ? sec.trim().replace(/\s*,\s*/g, "·") + ", " : "") + page + "면";
+  const SECTION = "(?:[가-힣]{0,4}(?:종합|경제|산업|사회|정치|국제|문화|기획|기업|유통|금융|증권|부동산|생활|소비자|스포츠|오피니언|사설|라이프|비즈|커머스|정책|지역|전국|건강|과학|특집|피플|인물|마켓|프라이스)(?:[&·\\/][가-힣A-Z]{2,6})?)";
   function tidy(s) {
     return s.replace(/[`´]/g, "'").replace(/[.。]*…[.…。]*|\.{3,}|‥+/g, "…").replace(/\s*[ㆍ・•]\s*-?\s*/g, "·").replace(/[|｜{}~_\\]+/g, " ").replace(/(^|\s)[ㄱ-ㅎㅏ-ㅣ]+(?=\s|$)/g, " ").replace(/\s+/g, " ")
       .replace(/^[^가-힣A-Za-z0-9"'“‘\[(<「]+/, "").trim();
@@ -146,6 +149,12 @@
   function fromName(name) {
     let t = " " + name.normalize("NFC").replace(/\.(jpe?g|png|gif|webp|bmp|tiff?|heic)$/i, "").replace(/\s*(\(\d{1,2}\)|- 복사본|_3단)\s*$/g, "") + " ";
     const out = { title: "", press: "", date: "", place: "" };
+    // 정해진 꼴 '제목 (매체, 구분, 16면)' 은 적힌 그대로 쓴다. 날짜는 있어도 되고, 구분이 빠졌으면 나중에 이미지에서 읽는다
+    const form = t.match(/^\s*(?:\d{1,2}\.\s+)?(.*\S)\s*[(\[]\s*([^()\[\],]{2,14}?)\s*,\s*(?:([^()\[\]]{1,20}?)\s*,\s*)?([A-Z]?)0*(\d{1,3})\s*면\s*(?:,\s*(\d{1,2})월\s*(\d{1,2})일\s*)?[)\]]\s*$/);
+    if (form) {
+      const name = NAMES.find((n) => squash(n) === squash(form[2])) || nameIn(form[2]) || form[2];
+      return { title: form[1].replace(/[_\s]+/g, " ").trim(), press: name, place: placeOf(form[3], form[4] + form[5]), date: form[6] ? `${+form[6]}월 ${+form[7]}일` : "" };
+    }
     const HARD = "_\\[\\](){}<>【】|,/";
     const take = (re, fn) => { const m = t.match(re); if (m && fn(m) !== false) t = t.slice(0, m.index) + " _ " + t.slice(m.index + m[0].length); };
     // 목차 꼴: '제목 (매체, 경제, 18면, 11월 10일)'
@@ -154,7 +163,8 @@
     take(/(?<!\d)20\d\d\s*[-._년\/]\s*(\d{1,2})\s*[-._월\/]\s*(\d{1,2})(?!\d)\s*일?(\s*\([월화수목금토일]\))?/, (m) => day(m[1], m[2]));
     if (!out.date) take(/(?<!\d)(?:20)?\d\d([01]\d)([0-3]\d)(?!\d)/, (m) => day(m[1], m[2]));
     if (!out.date) take(new RegExp(`(?:(?<=(?:^|[${HARD}])\\s*)(\\d{1,2})월\\s*(\\d{1,2})일(?=[${EDGE}])|(?<=[${EDGE}])(\\d{1,2})월\\s*(\\d{1,2})일(?=\\s*(?:$|[${HARD}])))`), (m) => day(m[1] || m[3], m[2] || m[4]));
-    take(new RegExp(`(?<=[${EDGE}])([A-Z]?)0*(\\d{1,3})\\s*면(\\s*\\(([가-힣A-Z,/]{2,12})\\))?(?=[${EDGE}])`), (m) => { out.place = (m[4] ? m[4] + ", " : "") + m[1] + m[2] + "면"; });
+    take(new RegExp(`(?<=[${EDGE}])([A-Z]?)0*(\\d{1,3})\\s*면(\\s*\\(([가-힣A-Z,/]{2,12})\\))?(?=[${EDGE}])`), (m) => { out.place = placeOf(m[4], m[1] + m[2]); });
+    if (out.place && !out.place.includes(",")) take(new RegExp(`[${HARD}]\\s*(${SECTION})\\s*(?=[${HARD}])`), (m) => { out.place = m[1] + ", " + out.place; });
     if (!out.place) take(new RegExp(`(?<=[${EDGE}])온라인(뉴스)?(?=\\s*[_\\-\\])|,]|\\s*$)`), () => { out.place = "온라인뉴스"; });
     // 매체: 앞이나 끝, 또는 _ [ ] ( ) 로 떨어져 있는 이름만 (제목 속 낱말을 매체로 보지 않게)
     const cut = (x) => x.replace(/^[\s_\-\[\](){}<>【】|,·:/]+|[\s_\-\[({<【|,·:/]+$/g, "");
@@ -175,7 +185,9 @@
   // rd: 파이썬 readinfo.reading 의 결과. recognize(png, psm) → tesseract data. have: 파일 이름 등으로 이미 아는 값
   async function read(rd, recognize, have = {}) {
     const out = { title: have.title || "", press: have.press || rd.logo || "", date: have.date || "", place: have.place || "" };
-    if (rd.date && !(out.date && out.place)) { const t = (await recognize(rd.date, "6")).text; out.date = out.date || dateIn(t); out.place = out.place || placeIn(t); }
+    const full = (p) => p.includes(",");
+    const fill = (p) => { if (p && (!out.place || (!full(out.place) && full(p) && p.endsWith(", " + out.place)))) out.place = p; };
+    if (rd.date && !(out.date && full(out.place))) { const t = (await recognize(rd.date, "6")).text; out.date = out.date || dateIn(t); fill(placeIn(t)); }
     if (!out.press && rd.press) out.press = nameLike((await recognize(rd.press, "7")).text);
     if (rd.title && !out.title) {
       const ls = linesOf(await recognize(rd.title, "6")).filter((l) => /[가-힣A-Za-z0-9]/.test(l.text) && l.conf > 30);
@@ -184,7 +196,7 @@
     if (rd.page && (!out.title || !out.press || !out.date || !out.place)) {
       const d = await recognize(rd.page, "3"), ls = linesOf(d);
       const p = fromPage(ls, rd.page_h, rd.char_h * rd.page_scale);
-      for (const k in p) if (!out[k]) out[k] = p[k];
+      fill(p.place); for (const k in p) if (!out[k]) out[k] = p[k];
     }
     if (hangul(out.title) < 3) out.title = "";
     return out;
