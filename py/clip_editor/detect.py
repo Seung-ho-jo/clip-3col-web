@@ -49,17 +49,14 @@ def estimate_char_h(page: Page) -> int:
     k = max(3, page.w // 150)
     lines = cv2.morphologyEx(page.ink.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, k), np.uint8))
     hs = [b.h for b in _boxes(lines) if b.w >= 4 * b.h and 4 <= b.h <= page.h // 10]
-    if not hs:
-        return max(8, page.h // 80)
-    hist = np.bincount(hs)
-    h = int(np.argmax(hist))
+    h = int(np.argmax(np.bincount(hs))) if hs else 0
     # 폭이 좁은 지면은 글자 사이가 이어지지 않아 자모 조각 높이를 세기도 한다 → 넉넉히 이어서 다시 잰다 (maeil_nb)
     if k < 9:
         lines = cv2.morphologyEx(page.ink.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, 11), np.uint8))
         wide = [b.h for b in _boxes(lines) if b.w >= 6 * b.h and 4 <= b.h <= page.h // 10]
         if len(wide) >= 8 and h < 0.7 * int(np.median(wide)):
             return int(np.argmax(np.bincount(wide)))
-    return h
+    return h or max(8, page.h // 80)
 
 
 def find_masthead(page: Page) -> Rect | None:
