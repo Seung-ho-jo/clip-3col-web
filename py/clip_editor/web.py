@@ -79,6 +79,7 @@ def _run(key: str, layout, preview: Image.Image | None) -> dict:
         "report_json": json.dumps(rep, ensure_ascii=False, indent=2),
         "layout_json": json.dumps(layout.to_json(), ensure_ascii=False, indent=2),
         "ok": bool(rep["verification"]["ok"]),
+        "char_h": int(rep.get("char_h", 0)),
         "size": [res.image.width, res.image.height],
         "joins": joins,
         "summary": {
@@ -128,6 +129,26 @@ def rebuild_layout(layout_json: str, key: str = "0") -> dict:
     layout = Layout.from_json(d)
     _state[str(key)]["layout"] = layout
     return _run(str(key), layout, None)
+
+
+def restore(image_bytes, filename: str, key: str, layout_json: str) -> None:
+    """새로고침 뒤: 저장해 둔 원본과 레이아웃으로 기사를 다시 기억한다 (감지는 다시 하지 않음)."""
+    from .layout import Layout
+
+    d = json.loads(str(layout_json))
+    d["image"] = _load(image_bytes)
+    stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
+    _state[str(key)] = {"layout": Layout.from_json(d), "stem": stem}
+
+
+def word(articles, new_page: bool = False) -> bytes:
+    """[(png, 본문 글자 높이 px, 이름)] 를 순서대로 워드 한 파일로 — 글자 크기를 맞춘다."""
+    from .docxout import make_docx
+
+    if hasattr(articles, "to_py"):
+        articles = articles.to_py()
+    arts = [(bytes(a[0].to_py() if hasattr(a[0], "to_py") else a[0]), int(a[1]), str(a[2])) for a in articles]
+    return make_docx(arts, new_page=bool(new_page))
 
 
 def forget(key: str) -> None:

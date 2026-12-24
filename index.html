@@ -8,13 +8,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
 <style>
-/* Layout: a proof desk — controls and the proofing checklist in a narrow left rail, the edited page large on the right. */
+/* Layout: 대시보드 틀 — 왼쪽 옆줄(올리기·목록·워드), 오른쪽은 고른 기사의 저장·검증 카드와 큰 편집칸. */
 :root {
-  --paper: #f3f4f1;        /* page ground, slightly cool newsprint */
+  --paper: #f4f6f9;
   --sheet: #ffffff;        /* surfaces that hold the clipping */
   --ink: #1b1d1f;
   --muted: #5d6266;
-  --rule: #d6d9d4;
+  --rule: #e0e4ea;
   --blue: #1d57b8;         /* proofreader's blue pencil */
   --blue-soft: #e3ebf8;
   --ok: #1d7a46;
@@ -132,72 +132,80 @@ details.more[open] summary { margin-bottom: 8px; }
 details.report-box { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 18px; }
 details.report-box > summary { cursor: pointer; font-weight: 700; }
 details.report-box .report { border: 0; padding: 0; }
+/* 대시보드 틀 */
+body { margin: 0; }
+.wrap { max-width: none; padding: 0; gap: 0; }
+.desk { grid-template-columns: 320px minmax(0, 1fr); gap: 0; align-items: stretch; min-height: 100vh; }
+.rail { background: var(--sheet); border-right: 1px solid var(--rule); padding: 20px 16px; gap: 22px; align-content: start; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.rail .panel { border: 0; padding: 0; background: none; border-radius: 0; }
+.brand h1 { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.brand p { margin: 4px 0 0; color: var(--muted); font-size: 0.82rem; line-height: 1.5; }
+.panel h2 { font-size: 0.9rem; letter-spacing: 0; color: var(--ink); }
+.panel, .viewer, details.report-box { border-radius: 10px; }
+button, .drop { border-radius: 8px; }
+.stage { padding: 20px 24px 48px; gap: 16px; align-content: start; }
+.stage-head h2 { font-size: 1.3rem; }
+.saves.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.tiles li { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; }
+.tiles span { color: var(--muted); font-size: 0.82rem; }
+.tiles b { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.alist { max-height: none; overflow: visible; }
+.alist li { grid-template-columns: 18px 40px minmax(0,1fr) auto; border-radius: 8px; }
+.alist .no { font-size: 0.82rem; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.alist li.drag { opacity: 0.4; }
+.alist li.over-top { box-shadow: 0 -2px 0 var(--blue); } .alist li.over-bot { box-shadow: 0 2px 0 var(--blue); }
+.alist .ops { display: flex; align-items: center; }
+.alist .ops button { border: 0; background: none; color: var(--muted); padding: 4px 6px; font-size: 0.8rem; line-height: 1; }
+.alist .ops button:hover:not(:disabled) { color: var(--blue); }
+.alist .ops .x { font-size: 1rem; }
+.prog { height: 8px; border-radius: 99px; background: var(--rule); overflow: hidden; }
+.prog i { display: block; height: 100%; width: 0; background: var(--blue); transition: width 0.2s; }
+.check-row { display: flex; gap: 8px; align-items: center; font-size: 0.86rem; }
 @media (max-width: 860px) {
-  .rail { display: contents; }
-  .desk > * , .rail > * { min-width: 0; }
-  #p-upload { order: 1; } #p-list { order: 2; } .stage { order: 3; } #p-save { order: 4; } #p-check { order: 5; } #join-panel { order: 6; }
-  .alist { max-height: 220px; }
+  .desk { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: grid; position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .stage { padding: 16px 16px 40px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .alist .ops button { padding: 10px 8px; }
 }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header class="top">
-    <h1>지면 3단 편집기</h1>
-    <p>지면 기사 이미지를 올리면 원본 글자만 오려 붙여 3단 기사로 다시 짭니다. 여러 장을 한 번에 올릴 수 있고, 이미지는 이 브라우저 밖으로 나가지 않습니다.</p>
-  </header>
-
   <div class="desk">
     <aside class="rail">
+      <header class="brand">
+        <h1>지면 3단 편집기</h1>
+        <p>원본 글자만 오려 붙여 3단 기사로 다시 짭니다. 이미지는 이 브라우저 밖으로 나가지 않습니다.</p>
+      </header>
+
       <section class="panel" id="p-upload" aria-labelledby="h-up">
         <h2 id="h-up">기사 올리기</h2>
         <label class="drop" id="drop" tabindex="0">
           <strong>기사 이미지를 끌어다 놓기</strong>
-          <span>또는 눌러서 고르기 · 여러 장 한 번에 (jpg, png)</span>
+          <span>또는 눌러서 고르기, 여러 장 가능 (jpg, png)</span>
           <input id="file" type="file" accept="image/*" multiple hidden>
         </label>
+        <div class="status" id="status" role="status"><span class="dot"></span><span id="status-text">프로그램을 준비하는 중</span></div>
+        <div class="prog" id="prog" role="progressbar" aria-label="프로그램 준비" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="prog-bar"></i></div>
         <button id="try-sample" class="linkish" type="button">예시 지면으로 해보기</button>
-        <div class="status" id="status"><span class="dot"></span><span id="status-text">프로그램을 준비하는 중</span></div>
       </section>
 
       <section class="panel" id="p-list" aria-labelledby="h-list">
         <div class="list-head"><h2 id="h-list">기사 목록</h2><span class="count" id="count">0개</span></div>
-        <p class="empty" id="list-empty">올린 기사가 여기에 쌓입니다. 하나를 누르면 오른쪽에서 보고 고칠 수 있습니다.</p>
+        <p class="empty" id="list-empty">올린 기사가 여기에 쌓입니다. 누르면 오른쪽 편집칸이 그 기사로 바뀝니다.</p>
         <ul class="alist" id="alist"></ul>
-        <button id="save-all" type="button" hidden>편집본 모두 PNG로 저장</button>
+        <p class="note" id="list-note" hidden>끌거나 ▲▼로 순서를 정하세요. 목록은 이 브라우저에 저장돼 새로고침해도 남습니다.</p>
+        <button id="clear-all" class="linkish" type="button" hidden>목록 비우기</button>
       </section>
 
-      <section class="panel" id="p-save" aria-labelledby="h-save">
-        <h2 id="h-save">이 기사 저장</h2>
-        <div class="saves">
-          <button id="save-png" class="primary" type="button" disabled>PNG로 저장 (화질 손실 없음)</button>
-          <button id="save-jpg" type="button" disabled>JPG로 저장 (파일이 작음)</button>
-        </div>
-        <details class="more"><summary>그 밖의 파일</summary>
-          <div class="saves">
-            <button id="save-md" type="button" disabled>보고서 (md)</button>
-            <button id="save-json" type="button" disabled>영역 정보 (json)</button>
-          </div>
-        </details>
-        <p class="note" id="save-note">파일은 브라우저의 다운로드 폴더에 저장됩니다.</p>
-      </section>
-
-      <section class="panel" id="p-check" aria-labelledby="h-chk">
-        <h2 id="h-chk">검증</h2>
-        <ul class="checks" id="checks">
-          <li><span>판정</span><span class="pill ex" id="verdict">예시</span></li>
-          <li><span>원본 본문 줄</span><b id="c-lines">74</b></li>
-          <li><span>글자 누락 · 중복</span><b id="c-md">0 · 0</b></li>
-          <li><span>뺀 사진</span><b id="c-removed">1</b></li>
-          <li><span>다시 짠 문단</span><b id="c-repacked">2</b></li>
-        </ul>
-      </section>
-
-      <section class="panel" aria-labelledby="h-join" id="join-panel" hidden>
-        <h2 id="h-join">줄 이음 띄어쓰기 확인</h2>
-        <p class="note">다시 짠 문단에서 원본 줄 끝과 다음 줄 첫 글자를 이은 자리입니다. 원본에서 단어가 끝났으면 '띄움', 단어 중간이면 '붙임'을 고르세요.</p>
-        <div class="joins" id="joins"></div>
-        <button class="primary" id="rebuild" type="button" disabled>바꾼 띄어쓰기로 다시 짜기</button>
+      <section class="panel" id="p-word" aria-labelledby="h-word">
+        <h2 id="h-word">워드로 모으기</h2>
+        <p class="note">목록 순서대로 워드 파일 하나에 넣고, 기사마다 다른 본문 글자 크기를 똑같이 맞춥니다.</p>
+        <label class="check-row"><input type="checkbox" id="word-page"> 기사마다 새 쪽에서 시작</label>
+        <button id="save-word" class="primary" type="button" disabled>워드 저장</button>
+        <p class="note" id="word-note" role="status"></p>
       </section>
     </aside>
 
@@ -206,6 +214,25 @@ details.report-box .report { border: 0; padding: 0; }
         <h2 id="cur-name">예시 지면</h2>
         <span class="pill ex" id="ex-badge">예시 결과</span>
       </div>
+
+      <section class="panel" id="p-save" aria-labelledby="h-save">
+        <h2 id="h-save">기사 저장</h2>
+        <div class="saves row">
+          <button id="save-png" class="primary" type="button" disabled>PNG 저장(추천)</button>
+          <button id="save-jpg" type="button" disabled>JPG 저장</button>
+          <button id="save-md" type="button" disabled>보고서 저장</button>
+          <button id="save-json" type="button" disabled>영역 정보 저장</button>
+        </div>
+        <p class="note" id="save-note">파일은 브라우저의 다운로드 폴더에 저장됩니다.</p>
+      </section>
+
+      <ul class="tiles" aria-label="검증">
+        <li><span>원본 본문 줄</span><b id="c-lines">74</b></li>
+        <li><span>글자 누락 · 중복</span><b id="c-md">0 · 0</b></li>
+        <li><span>뺀 사진</span><b id="c-removed">1</b></li>
+        <li><span>다시 짠 문단</span><b id="c-repacked">2</b></li>
+      </ul>
+
       <div class="tabs" role="tablist" aria-label="보기">
         <button role="tab" id="t-result" aria-selected="true" type="button">편집본</button>
         <button role="tab" id="t-orig" aria-selected="false" type="button">원본</button>
@@ -229,6 +256,12 @@ details.report-box .report { border: 0; padding: 0; }
           <canvas id="edit-canvas"></canvas>
         </div>
       </div>
+      <section class="panel" aria-labelledby="h-join" id="join-panel" hidden>
+        <h2 id="h-join">줄 이음 띄어쓰기 확인</h2>
+        <p class="note">다시 짠 문단에서 원본 줄 끝과 다음 줄 첫 글자를 이은 자리입니다. 원본에서 단어가 끝났으면 '띄움', 단어 중간이면 '붙임'을 고르세요.</p>
+        <div class="joins" id="joins"></div>
+        <button class="primary" id="rebuild" type="button" disabled>바꾼 띄어쓰기로 다시 짜기</button>
+      </section>
       <details class="report-box"><summary>자세한 보고서</summary>
         <article class="report" id="report">
           <ul><li>예시 지면(테스트용으로 만든 가짜 기사)을 3단으로 편집한 결과입니다. 왼쪽에서 기사 이미지를 올려 보세요.</li></ul>
@@ -327,7 +360,7 @@ details.report-box .report { border: 0; padding: 0; }
         const b = document.createElement("button"); b.type = "button"; b.textContent = label;
         b.setAttribute("aria-pressed", String(a.joins[j.line] === val));
         b.onclick = () => {
-          a.joins[j.line] = val;
+          a.joins[j.line] = val; persist(a);
           for (const x of seg.children) x.setAttribute("aria-pressed", String(x === b));
           $("rebuild").disabled = state.busy;
         };
@@ -341,42 +374,121 @@ details.report-box .report { border: 0; padding: 0; }
 
   // ── 기사 목록 ─────────────────────────────────────────────
   const STATUS = { wait: ["대기", ""], run: ["편집 중", "run"], ok: ["통과", "ok"], bad: ["확인 필요", "bad"], fail: ["실패", "bad"] };
+  let dragId = null;
   function renderList() {
+    if (dragId) return;  // 끄는 중에는 줄을 다시 그리지 않는다 (놓으면 그린다)
     const ul = $("alist");
     ul.replaceChildren();
     const n = state.articles.length;
     $("count").textContent = n + "개";
     $("list-empty").hidden = n > 0;
-    $("save-all").hidden = !state.articles.some((a) => a.out);
-    for (const a of state.articles) {
+    $("list-note").hidden = $("clear-all").hidden = !n;
+    updateWord();
+    state.articles.forEach((a, i) => {
       const li = document.createElement("li");
       li.setAttribute("aria-current", String(a.id === state.cur));
-      li.tabIndex = 0;
-      const th = document.createElement("img"); th.alt = ""; th.src = a.thumb || a.origUrl;
-      const tx = document.createElement("div");
-      const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = a.name; nm.title = a.file.name;
+      li.tabIndex = 0; li.draggable = true;
+      const no = document.createElement("span"); no.className = "no"; no.textContent = i + 1;
+      const th = document.createElement("img"); th.alt = ""; th.src = a.thumb || a.origUrl; th.draggable = false;
+      const tx = document.createElement("div"); tx.style.minWidth = "0";
+      const nm = document.createElement("span"); nm.className = "nm"; nm.style.display = "block"; nm.textContent = a.name; nm.title = a.file.name;
       const [label, cls] = STATUS[a.status];
       const st = document.createElement("span"); st.className = "st " + cls; st.textContent = a.status === "fail" ? "실패 · " + a.error : label;
       tx.append(nm, st);
-      const x = document.createElement("button"); x.type = "button"; x.className = "x"; x.textContent = "×";
-      x.dataset.id = a.id; x.title = "목록에서 빼기"; x.setAttribute("aria-label", a.name + " 목록에서 빼기");
-      x.disabled = state.running === a.id;
-      x.onclick = (e) => { e.stopPropagation(); removeArticle(a.id); };
+      const ops = document.createElement("div"); ops.className = "ops";
+      const btn = (text, title, off, fn, cls2) => {
+        const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.disabled = off; if (cls2) b.className = cls2;
+        b.title = title; b.setAttribute("aria-label", a.name + " " + title); b.dataset.id = a.id;
+        b.onclick = (e) => { e.stopPropagation(); fn(); };
+        ops.append(b);
+      };
+      btn("▲", "위로", i === 0, () => move(a.id, i - 1));
+      btn("▼", "아래로", i === n - 1, () => move(a.id, i + 1));
+      btn("×", "목록에서 빼기", state.running === a.id, () => removeArticle(a.id), "x");
       li.onclick = () => select(a.id);
-      li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(a.id); } };
-      li.append(th, tx, x);
+      li.onkeydown = (e) => { if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(a.id); } };
+      const below = (e) => { const b = li.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
+      const unmark = () => li.classList.remove("over-top", "over-bot");
+      li.ondragstart = (e) => { dragId = a.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", a.name); li.classList.add("drag"); };
+      li.ondragend = () => { dragId = null; renderList(); };
+      li.ondragover = (e) => { if (!dragId) return; e.preventDefault(); unmark(); li.classList.add(below(e) ? "over-bot" : "over-top"); };
+      li.ondragleave = unmark;
+      li.ondrop = (e) => {
+        if (!dragId) return;
+        e.preventDefault();
+        const id = dragId, from = state.articles.findIndex((x) => x.id === id);
+        let to = i + (below(e) ? 1 : 0); if (from < to) to--;
+        dragId = null; move(id, to);
+      };
+      li.append(no, th, tx, ops);
       ul.append(li);
-    }
+    });
   }
+  function move(id, to) {
+    const from = state.articles.findIndex((a) => a.id === id);
+    if (from >= 0 && to >= 0 && to < state.articles.length) state.articles.splice(to, 0, state.articles.splice(from, 1)[0]);
+    persistMeta(); renderList();
+  }
+
+  // ── 브라우저 안 저장 (IndexedDB): 새로고침해도 목록·편집 결과·순서가 남는다 ──
+  const dbReady = new Promise((ok) => {
+    try {
+      const q = indexedDB.open("clip3col", 1);
+      q.onupgradeneeded = () => { q.result.createObjectStore("articles", { keyPath: "id" }); q.result.createObjectStore("meta"); };
+      q.onsuccess = () => ok(q.result);
+      q.onerror = () => ok(null);
+    } catch { ok(null); }
+  });
+  async function dbRun(store, mode, fn) {
+    const db = await dbReady;
+    if (!db) throw new Error("no storage");
+    return new Promise((ok, no) => {
+      const t = db.transaction(store, mode), q = fn(t.objectStore(store));
+      t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error);
+    });
+  }
+  const storeFail = () => { $("list-note").textContent = "브라우저에 저장하지 못했습니다. 새로고침하면 목록이 사라지니 먼저 파일로 저장해 두세요."; };
+  function persist(a) {
+    if (!state.articles.includes(a)) return;
+    const { id, file, name, status, error, joins, out, autoLayout, detect } = a;
+    dbRun("articles", "readwrite", (s) => s.put({ id, file, name, status: status === "run" ? "wait" : status, error, joins, out, autoLayout, detect })).catch(storeFail);
+  }
+  function persistMeta() {
+    dbRun("meta", "readwrite", (s) => s.put({ order: state.articles.map((a) => a.id), cur: state.cur }, "list")).catch(storeFail);
+  }
+  const jpgUrl = (bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+  async function restoreList() {
+    try {
+      const rows = await dbRun("articles", "readonly", (s) => s.getAll());
+      const meta = (await dbRun("meta", "readonly", (s) => s.get("list"))) || { order: [] };
+      if (!rows.length) return;
+      const pos = (id) => { const i = meta.order.indexOf(id); return i < 0 ? 1e9 : i; };
+      rows.sort((x, y) => pos(x.id) - pos(y.id));
+      for (const a of rows) { a.origUrl = URL.createObjectURL(a.file); a.thumb = a.out ? jpgUrl(a.out.result) : null; a.loaded = false; }
+      state.articles = [...rows, ...state.articles];
+      if (!state.cur) state.cur = rows.some((a) => a.id === meta.cur) ? meta.cur : rows[0].id;
+      renderList(); select(state.cur); pump();
+    } catch { storeFail(); }
+  }
+  // 새로고침으로 되살린 기사는 다시 짜기 직전에 원본과 영역 정보를 편집 프로그램에 넘긴다
+  async function ensureLoaded(a) {
+    if (a.loaded) return;
+    const buf = new Uint8Array(await a.file.arrayBuffer());
+    worker.postMessage({ type: "restore", key: a.id, bytes: buf, name: a.file.name, json: a.out.layout_json }, [buf.buffer]);
+    a.loaded = true;
+  }
+
   function addFiles(files) {
     const imgs = [...files].filter((f) => f.type.startsWith("image/"));
     if (!imgs.length) { setStatus("이미지 파일(jpg, png)만 올릴 수 있습니다.", "fail"); return; }
     for (const f of imgs) {
-      const a = { id: "a" + (++state.seq), file: f, name: f.name.replace(/\.[^.]+$/, ""), status: "wait", joins: {},
+      const a = { id: "a" + Date.now().toString(36) + "-" + (++state.seq), file: f, name: f.name.replace(/\.[^.]+$/, ""), status: "wait", joins: {},
                   origUrl: URL.createObjectURL(f), out: null };
       state.articles.push(a);
       if (!state.cur) state.cur = a.id;
+      persist(a);
     }
+    persistMeta();
     renderList();
     select(state.cur);
     pump();
@@ -387,10 +499,15 @@ details.report-box .report { border: 0; padding: 0; }
     if (i < 0) return;
     const [a] = state.articles.splice(i, 1);
     URL.revokeObjectURL(a.origUrl); if (a.thumb) URL.revokeObjectURL(a.thumb);
-    if (a.out) worker.postMessage({ type: "forget", key: id });
+    if (a.loaded) worker.postMessage({ type: "forget", key: id });
+    dbRun("articles", "readwrite", (s) => s.delete(id)).catch(storeFail);
     if (state.cur === id) state.cur = (state.articles[i] || state.articles[i - 1] || {}).id || null;
-    renderList(); select(state.cur);
+    persistMeta(); renderList(); select(state.cur);
   }
+  $("clear-all").onclick = () => {
+    if (!confirm("목록의 기사와 편집 결과를 이 브라우저에서 모두 지울까요?")) return;
+    for (const a of [...state.articles]) removeArticle(a.id);  // 편집 중인 기사는 남는다
+  };
   async function pump() {
     if (state.busy || !state.ready) return;
     const a = state.articles.find((x) => x.status === "wait");
@@ -413,7 +530,7 @@ details.report-box .report { border: 0; padding: 0; }
 
   // 고른 기사를 오른쪽에 보인다 (기사가 없으면 예시).
   function select(id) {
-    state.cur = id;
+    if (state.cur !== id) { state.cur = id; persistMeta(); }
     for (const u of state.urls) URL.revokeObjectURL(u);
     state.urls = [];
     const a = current();
@@ -442,8 +559,7 @@ details.report-box .report { border: 0; padding: 0; }
       state.images.result = blobUrl(o.result, "image/jpeg");
       state.images.annotated = blobUrl(o.annotated, "image/jpeg");
       if (a.detect) state.images.detect = blobUrl(a.detect, "image/jpeg");
-      const s = o.summary, v = $("verdict");
-      v.className = "pill " + (o.ok ? "ok" : "bad"); v.textContent = o.ok ? "통과" : "확인 필요";
+      const s = o.summary;
       $("c-lines").textContent = s.lines;
       $("c-md").textContent = s.missing + " · " + s.duplicated;
       $("c-removed").textContent = s.removed;
@@ -451,7 +567,6 @@ details.report-box .report { border: 0; padding: 0; }
       renderReport(o.report_md);
       loadEditor(a);
     } else {
-      const v = $("verdict"); v.className = "pill ex"; v.textContent = STATUS[a.status][0];
       for (const c of ["c-lines", "c-md", "c-removed", "c-repacked"]) $(c).textContent = "–";
       renderReport(a.status === "fail" ? "- 처리하지 못했습니다: " + a.error : "- 편집이 끝나면 여기에 보고서가 나옵니다.");
     }
@@ -467,25 +582,27 @@ details.report-box .report { border: 0; padding: 0; }
   worker.onmessage = (ev) => {
     const m = ev.data;
     const a = m.key ? state.articles.find((x) => x.id === m.key) : null;
+    if (m.type === "progress") return setProgress(m.value);
+    if (m.kind === "word") return wordDone(m);
     if (m.type === "status") {
       // 첫 준비 단계(Python 내려받기 등)와 기사 편집 중 메시지만 보인다
       const r = state.articles.find((x) => x.id === state.running);
       if (!state.ready || r) setStatus((r ? r.name + ": " : "") + m.text, "busy");
     }
     else if (m.type === "ready") {
-      state.ready = true;
+      state.ready = true; $("prog").hidden = true; updateWord();
       setStatus("준비됐습니다. 기사 이미지를 올려 주세요.", "done");
       setBusy(false); pump();
     } else if (m.type === "result") {
       state.running = null; setBusy(false);
       if (a) {
-        a.out = m.data;
+        a.out = m.data; a.loaded = true;
         if (m.kind === "process") { a.autoLayout = m.data.layout_json; a.detect = m.data.detect; a.joins = {}; }
         a.status = m.data.ok ? "ok" : "bad";
         if (a.thumb) URL.revokeObjectURL(a.thumb);
         a.thumb = URL.createObjectURL(new Blob([m.data.result], { type: "image/jpeg" }));
         if (m.kind === "process" && state.cur === a.id && state.tab === "orig") state.tab = "result";
-        renderList();
+        persist(a); renderList();
         if (state.cur === a.id) select(a.id);
         setStatus(`${a.name}: ${m.data.ok ? "다 짰습니다. 검증 통과" : "다 짰습니다. 검증 결과를 확인해 주세요"}`, m.data.ok ? "done" : "fail");
       }
@@ -493,32 +610,64 @@ details.report-box .report { border: 0; padding: 0; }
     } else if (m.type === "error") {
       state.running = null; setBusy(false);
       if (a) {
-        if (!a.out) { a.status = "fail"; a.error = m.message; }
+        if (!a.out) { a.status = "fail"; a.error = m.message; persist(a); }
         renderList(); if (state.cur === a.id) select(a.id);
       }
       setStatus((a ? a.name + ": " : "") + "처리하지 못했습니다 — " + m.message, "fail");
       pump();
     }
   };
+  function setProgress(v) {
+    const p = Math.round(v * 100);
+    $("prog-bar").style.width = p + "%"; $("prog").setAttribute("aria-valuenow", p);
+    if (!state.ready) $("status-text").textContent = $("status-text").textContent.replace(/ \d+%$/, "") + ` ${p}%`;
+  }
+
+  // ── 워드로 모으기 ─────────────────────────────────────────
+  let wordBusy = false;
+  function updateWord() {
+    const done = state.articles.filter((a) => a.out).length, left = state.articles.length - done;
+    $("save-word").disabled = wordBusy || !state.ready || !done;
+    $("save-word").textContent = done ? `워드 저장 (기사 ${done}개)` : "워드 저장";
+    if (!wordBusy) $("word-note").textContent = done && left ? `아직 편집본이 없는 기사 ${left}개는 빠집니다.` : "";
+  }
+  $("save-word").onclick = () => {
+    const arts = state.articles.filter((a) => a.out).map((a) => [a.out.result_png, a.out.char_h, a.name]);
+    if (!arts.length || wordBusy) return;
+    wordBusy = true; updateWord();
+    $("word-note").textContent = "워드 파일을 만드는 중" + (state.busy ? " (지금 편집 중인 기사가 끝나면 만듭니다)" : "");
+    worker.postMessage({ type: "word", articles: arts, newPage: $("word-page").checked });
+  };
+  function wordDone(m) {
+    wordBusy = false; updateWord();
+    if (m.type === "error") { $("word-note").textContent = "워드 파일을 만들지 못했습니다: " + m.message; return; }
+    const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
+    const name = `기사모음_${day}.docx`;
+    save(name, new Blob([m.data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }));
+    $("word-note").textContent = name + " 파일을 내려받았습니다.";
+  }
+
   worker.onerror = (e) => { setStatus("프로그램을 불러오지 못했습니다: " + (e.message || "알 수 없는 오류"), "fail"); };
   worker.postMessage({ type: "init" });
+  restoreList();
 
   const drop = $("drop"), input = $("file");
   drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
   input.addEventListener("change", () => { if (input.files.length) addFiles(input.files); input.value = ""; });
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files || []); });
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (!dragId) addFiles(e.dataTransfer.files || []); });
   $("try-sample").onclick = async () => {
     const res = await fetch("example/sample.jpg");
     const blob = await res.blob();
     addFiles([new File([blob], "예시지면.jpg", { type: "image/jpeg" })]);
   };
-  $("rebuild").onclick = () => {
+  $("rebuild").onclick = async () => {
     const a = current();
     if (state.busy || !a || !a.out) return;
     setBusy(true);
     setStatus(`${a.name}: 바꾼 띄어쓰기로 다시 짜는 중`, "busy");
+    await ensureLoaded(a);
     worker.postMessage({ type: "rebuild", key: a.id, joins: { ...a.joins } });
   };
 
@@ -679,12 +828,14 @@ details.report-box .report { border: 0; padding: 0; }
     e.preventDefault(); $("ed-del").onclick();
   });
   $("ed-reset").onclick = () => { if (ed.auto) { ed.boxes = layoutToBoxes(ed.auto); ed.sel = -1; draw(); } };
-  $("ed-apply").onclick = () => {
+  $("ed-apply").onclick = async () => {
     const a = current();
     if (state.busy || !ed.base || !a) return;
     setBusy(true);
     setStatus(`${a.name}: 고친 영역으로 다시 짜는 중`, "busy");
-    worker.postMessage({ type: "relayout", key: a.id, json: JSON.stringify(boxesToLayout()) });
+    const json = JSON.stringify(boxesToLayout());  // 기다리는 사이 다른 기사를 골라도 이 기사의 상자를 쓴다
+    await ensureLoaded(a);
+    worker.postMessage({ type: "relayout", key: a.id, json });
   };
   function loadEditor(a) {
     const L = JSON.parse(a.out.layout_json);
@@ -713,11 +864,6 @@ details.report-box .report { border: 0; padding: 0; }
   $("save-jpg").onclick = withCur((a) => save(a.name + "_3단.jpg", new Blob([a.out.result], { type: "image/jpeg" })));
   $("save-md").onclick = withCur((a) => save(a.name + "_보고서.md", a.out.report_md));
   $("save-json").onclick = withCur((a) => save(a.name + "_영역.json", a.out.layout_json));
-  $("save-all").onclick = async () => {
-    const done = state.articles.filter((a) => a.out);
-    for (const a of done) { await save(a.name + "_3단.png", new Blob([a.out.result_png], { type: "image/png" })); await new Promise((r) => setTimeout(r, 450)); }
-    $("save-note").textContent = done.length + "개 기사를 PNG로 내려받았습니다.";
-  };
 })();
 </script>
 

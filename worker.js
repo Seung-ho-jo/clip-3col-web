@@ -1,7 +1,7 @@
 // Runs the clip_editor Python package inside the browser (Pyodide), off the page's main thread.
 const PY_FILES = [
   "__init__.py", "imageops.py", "layout.py", "textflow.py", "title.py",
-  "detect.py", "compose.py", "chartclean.py", "report.py", "web.py",
+  "detect.py", "compose.py", "chartclean.py", "report.py", "docxout.py", "web.py",
 ];
 const base = new URL("./", self.location.href).href;
 let py = null;
@@ -22,6 +22,22 @@ function collectBuffers(obj, list = []) {
   return list;
 }
 
+// 처음 준비 진행률: pyodide/ 폴더 파일을 받은 만큼 센다 (압축 푼 크기 기준. 라이브러리를 바꾸면 합계도 고친다)
+const TOTAL = 29320000;
+let got = 0, lastPct = -1;
+function progress(v) {
+  const pct = Math.floor(v * 100);
+  if (pct !== lastPct) { lastPct = pct; self.postMessage({ type: "progress", value: v }); }
+}
+const realFetch = self.fetch.bind(self);
+self.fetch = async (input, opt) => {
+  const res = await realFetch(input, opt);
+  const url = typeof input === "string" ? input : input.url || String(input);
+  if (!url.includes("/pyodide/") || !res.ok || !res.body) return res;
+  const count = new TransformStream({ transform(chunk, c) { got += chunk.byteLength; progress(Math.min(0.92, 0.92 * got / TOTAL)); c.enqueue(chunk); } });
+  return new Response(res.body.pipeThrough(count), { status: res.status, headers: res.headers });
+};
+
 async function init() {
   status("Python 실행기를 내려받는 중 (처음 한 번, 약 30MB)", 1);
   importScripts(base + "pyodide/pyodide.js");
@@ -29,6 +45,7 @@ async function init() {
   status("이미지 처리 도구를 불러오는 중", 2);
   await py.loadPackage(["numpy", "opencv-python", "pillow"]);
   status("편집 프로그램을 준비하는 중", 3);
+  progress(0.95);
   py.FS.mkdirTree("/home/pyodide/clip_editor");
   for (const name of PY_FILES) {
     const res = await fetch(base + "py/clip_editor/" + name, { cache: "no-cache" });  // 고친 편집 코드를 바로 받도록
@@ -63,6 +80,14 @@ self.onmessage = async (ev) => {
       const joins = py.toPy(msg.joins);
       out = toPlain(web.rebuild(joins, key));
       joins.destroy();
+    } else if (msg.type === "word") {
+      const arts = py.toPy(msg.articles);
+      out = toPlain(web.word(arts, msg.newPage));
+      arts.destroy();
+    } else if (msg.type === "restore") {
+      web.restore(msg.bytes, msg.name, key, msg.json);
+      web.destroy();
+      return;
     } else if (msg.type === "forget") {
       web.forget(key);
       web.destroy();
@@ -71,6 +96,6 @@ self.onmessage = async (ev) => {
     web.destroy();
     self.postMessage({ type: "result", data: out, kind: msg.type, key: msg.key }, collectBuffers(out));
   } catch (err) {
-    self.postMessage({ type: "error", message: String((err && err.message) || err), key: msg.key });
+    self.postMessage({ type: "error", message: String((err && err.message) || err), kind: msg.type, key: msg.key });
   }
 };

@@ -664,6 +664,7 @@ def build(layout: Layout, opt: Options | None = None) -> Result:
 
     # Title
     char_h = m.char_h
+    report["char_h"] = int(char_h)  # 본문 글자 높이(px) — 워드로 모을 때 기사끼리 글자 크기를 맞추는 기준
     margin = int(opt.margin * char_h)
     gutter = int(opt.gutter * char_h)
     W = 2 * margin + opt.columns * cw + (opt.columns - 1) * gutter
