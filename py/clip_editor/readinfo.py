@@ -91,7 +91,7 @@ def _match(img: np.ndarray, glyph: np.ndarray) -> np.ndarray:
 
 
 def stamp_page(gray: np.ndarray, glyphs: dict | None = None) -> str:
-    """도장의 면 번호 두 자리. 확실하지 않거나 앞에 글자가 더 있으면(B04면) ''."""
+    """도장의 면 번호: '5', 'B1'. 숫자를 모르면 '', 앞에 붙은 글자만 모르면 '?'."""
     line = stamp_line(gray)
     if line is None:
         return ""
@@ -105,15 +105,18 @@ def stamp_page(gray: np.ndarray, glyphs: dict | None = None) -> str:
     if best < 0.75 or mx < 26:
         return ""
 
-    def digit(x: int) -> str:
-        x0, y0 = max(0, x - 1), max(0, my - 1)
-        got = sorted(((float(_match(line[y0 : my + 18, x0 : x + 9], g).max()), k) for k, g in t.items() if k != "면"), reverse=True)
-        return got[0][1] if got[0][0] > 0.8 and got[0][0] - got[1][0] > 0.05 else ""
+    def best_of(a: int, b: int, names: str, margin: float) -> str:
+        w = line[max(0, my - 1) : my + 18, max(0, mx + a) : mx + b]
+        got = sorted(((float(_match(w, t[k]).max()), k) for k in names if w.shape[0] >= t[k].shape[0] and w.shape[1] >= t[k].shape[1]), reverse=True)
+        return got[0][1] if len(got) > 1 and got[0][0] > 0.72 and got[0][0] - got[1][0] > margin else ""
 
-    a, b = digit(mx - 16), digit(mx - 9)
-    if not a or not b or (line[:, : mx - 18].max() > 60 and digit(mx - 23) != "0"):
+    a, b = best_of(-18, -6, "0123456789", 0.07), best_of(-11, 1, "0123456789", 0.07)
+    if not a or not b or not int(a + b):
         return ""
-    return str(int(a + b)) if int(a + b) else ""
+    if line[:, : mx - 18].max() > 60:  # 앞에 글자가 더 있다: 016면의 0, B01·C03면의 지면 묶음 글자
+        c = best_of(-30, -14, "0ABCD", 0.07)
+        return ("" if c == "0" else c) + str(int(a + b)) if c else "?"
+    return str(int(a + b))
 
 
 def header_parts(page: Page, layout: Layout) -> tuple[tuple | None, tuple | None]:

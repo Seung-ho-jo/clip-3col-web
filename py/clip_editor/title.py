@@ -163,6 +163,9 @@ def render_row(page: Page, atoms: list[TitleAtom], space: int) -> np.ndarray:
 
 def build_title(page: Page, rect: Rect, body_char_h: int, max_width: int, area_ratio: float, manual_break: int | None) -> TitleResult:
     atoms, char_h = title_atoms(page, rect)
+    for a in atoms:  # 제목 사이에 사진이 끼어 벌어진 빈칸은 보통 띄어쓰기로 (seoul_rocket)
+        if not a.line_start and a.gap_before > 1.1 * char_h:
+            a.gap_before = int(0.35 * char_h)
     gaps = [a.gap_before for a in atoms if not a.line_start]
     space = int(np.median([g for g in gaps if g > 0.2 * char_h])) if any(g > 0.2 * char_h for g in gaps) else int(0.3 * char_h)
     target = math.sqrt(area_ratio) * body_char_h

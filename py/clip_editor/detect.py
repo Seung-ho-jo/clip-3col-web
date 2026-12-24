@@ -52,7 +52,36 @@ def estimate_char_h(page: Page) -> int:
     if not hs:
         return max(8, page.h // 80)
     hist = np.bincount(hs)
-    return int(np.argmax(hist))
+    h = int(np.argmax(hist))
+    # 폭이 좁은 지면은 글자 사이가 이어지지 않아 자모 조각 높이를 세기도 한다 → 넉넉히 이어서 다시 잰다 (maeil_nb)
+    if k < 9:
+        lines = cv2.morphologyEx(page.ink.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, 11), np.uint8))
+        wide = [b.h for b in _boxes(lines) if b.w >= 6 * b.h and 4 <= b.h <= page.h // 10]
+        if len(wide) >= 8 and h < 0.7 * int(np.median(wide)):
+            return int(np.argmax(np.bincount(wide)))
+    return h
+
+
+def find_masthead(page: Page) -> Rect | None:
+    """왼쪽 매체 로고와 오른쪽 두 줄짜리 날짜·면 도장이 있는 맨 윗줄. 바로 아래에 본문·제목이 붙어 있어도 도장으로 잘라 낸다."""
+    x0 = max(int(0.55 * page.w), page.w - 230)
+    strip = page.ink[:64, x0:]
+    rows = [r for r in runs(strip[:, -140:].any(1)) if r[1] - r[0] >= 9][:2]
+    if len(rows) < 2 or rows[0][0] > 8 or any(b - a > 18 for a, b in rows) or not 1 <= rows[1][0] - rows[0][1] <= 8:
+        return None
+    xs = np.flatnonzero(strip[rows[0][0] : rows[0][1]].any(0))
+    if xs[-1] < strip.shape[1] - 8:
+        return None
+    seg = runs(strip[rows[0][0] : rows[0][1]].any(0), min_gap=14)[-1]
+    if not 6.5 < (seg[1] - seg[0]) / (rows[0][1] - rows[0][0]) < 9.2:  # '2026년 12월 24일'
+        return None
+    y1 = rows[1][1]
+    # 로고: 왼쪽 위에서 도장 높이쯤에 끝나는 덩어리
+    n, _, st, _ = cv2.connectedComponentsWithStats(page.ink[: y1 + 30, : int(0.6 * page.w)].astype(np.uint8), connectivity=8)
+    logo = [st[i] for i in range(1, n) if st[i, 1] < y1 - 6 and st[i, 1] + st[i, 3] <= y1 + 8 and st[i, 0] < 260]
+    if not logo:
+        return None
+    return Rect(0, 0, page.w, max([y1] + [int(s[1] + s[3]) for s in logo]) + 1)
 
 
 def _grow_to_edges(mask: np.ndarray, b: Rect, limit: int) -> Rect:
@@ -179,7 +208,7 @@ def find_images(page: Page, ch: int) -> list[tuple[Rect, str]]:
 def attach_caption(ink: np.ndarray, r: Rect, ch: int) -> Rect:
     """Extend an image box over caption lines right below it (up to 5 short lines inside its x range:
     사진 출처 한 줄 + 설명 네 줄 — samyang2)."""
-    y = r.y1
+    y, gaps = r.y1, []
     for _ in range(5):
         probe = Rect(r.x0, y, r.x1, min(ink.shape[0], y + int(2.2 * ch)))
         sub = ink[probe.y0 : probe.y1, probe.x0 : probe.x1]
@@ -192,6 +221,10 @@ def attach_caption(ink: np.ndarray, r: Rect, ch: int) -> Rect:
         if end - rows[0] + 1 > 1.3 * ch:
             break
         y0, y1 = probe.y0 + rows[0], probe.y0 + end + 1
+        # 설명 줄 사이보다 뚝 떨어진 줄은 아래 본문이다 (maeil_kimbap)
+        if len(gaps) >= 2 and rows[0] > 0.6 * ch and rows[0] > max(1.4 * max(gaps[1:]), max(gaps[1:]) + 0.2 * ch):
+            break
+        gaps.append(int(rows[0]))
         # 사진 폭 바깥으로 이어지면 본문이므로 설명이 아니다.
         # (설명 글이 사진 가장자리보다 1~2px 삐져나온 정도는 괜찮다 — coupang)
         # (설명 글이 사진 가장자리보다 1~2px 삐져나온 정도는 괜찮다 — coupang)
@@ -370,8 +403,11 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
     # 1) 지면 틀: 맨 위 긴 괘선 위 = 매체명·날짜·면, 맨 아래 긴 괘선 아래 = 크기 표기
     rules = long_rules(page, ch)
     top = max([y for y in rules if y < 0.12 * page.h], default=None)
+    mast = find_masthead(page) if top is None else None
+    if mast is not None:
+        top = mast.y1 + 1
     bottom = min([y for y in rules if y > 0.88 * page.h], default=None)
-    zone = Rect(0, (top + 3) if top is not None else 0, page.w, (bottom - 2) if bottom is not None else page.h)
+    zone = Rect(0, (top + (0 if mast else 3)) if top is not None else 0, page.w, (bottom - 2) if bottom is not None else page.h)
 
     def ink_box(r: Rect) -> Rect | None:
         if r.w <= 0 or r.h <= 2:  # 지면 테두리 선이 맨 위·맨 아래에 붙어 있으면 빈 영역 (chiikawa)
@@ -702,7 +738,8 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
                 and out[-1][0] == "other"
                 and b.y0 - out[-1][1].y1 < 1.2 * body_pitch
                 and info.get(b, {"n": 99})["n"] < 10
-                and not any(k == "body" for k, _ in out)
+                and not any(k == "body" for k, *_ in out)
+                and not (ci == 0 and b is merged[-1][1])  # 1단이 여기서 끝나면 상자가 아니라 꼭지 제목 + 기사 첫머리 (etoday_santa)
             ):
                 out[-1][1] = _union(out[-1][1], b)
                 out[-1].append("box")
@@ -873,6 +910,11 @@ def _split_wrap(ink: np.ndarray, b: Rect, lr, images, ch) -> list[tuple[Rect, bo
         row = Rect(b.x0, y0, b.x1, y1)
         hit = any(r.overlaps_y(row) > 0 and r.overlaps_x(b) > ch for r, _ in images)
         flags.append(hit)
+    # 사진 윤곽을 비켜 앞이 들어간 줄이 셋 넘게 이어지면 짧아진 줄이다 (문단 첫 줄 들여쓰기는 하나뿐이다 — seoul_rocket)
+    lefts = [int(c[0]) if (c := np.flatnonzero(ink[y0:y1, b.x0 : b.x1].any(axis=0))).size else 0 for y0, y1 in lr]
+    for i, j in runs(np.array([x > 1.1 * ch for x in lefts])):
+        if j - i >= 3 and max(lefts[i:j]) - min(lefts[i:j]) < 0.5 * ch:
+            flags[i:j] = [True] * (j - i)
     out = []
     start = 0
     for i in range(1, len(lr) + 1):

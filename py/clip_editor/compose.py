@@ -110,6 +110,15 @@ def regroup_wide(img: np.ndarray, page: Page, width: int, ch: int) -> np.ndarray
                     y += p_.shape[0] + gap
             return out
     if img.shape[1] <= width:
+        # 편집본보다 좁은 두 단짜리 지면: 매체명은 왼쪽 끝, 날짜·면은 오른쪽 끝 (maeil_nb)
+        parts = _runs(ink.any(axis=0), min_gap=3 * ch)
+        if len(parts) == 2 and parts[1][1] - parts[1][0] < 0.4 * width:
+            out = np.empty((img.shape[0], width, 3), dtype=np.uint8)
+            out[:] = page.paper_rgb
+            (a, b), (c, d) = parts
+            out[:, : b - a] = img[:, a:b]
+            out[:, width - (d - c) :] = img[:, c:d]
+            return out
         return img
     groups = _runs(ink.any(axis=0), min_gap=3 * ch)
     if len(groups) < 2:
@@ -212,14 +221,29 @@ def pack_columns(items: list[Item], n: int, reserve: list[int] | None = None) ->
             h += it.h
         return cols if len(cols) <= n else None
 
-    lo = max(it.h for it in items)
-    hi = sum(it.h for it in items) + max(reserve)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if fill(mid):
-            hi = mid
-        else:
-            lo = mid + 1
+    def lowest() -> int:
+        lo, hi = max(it.h for it in items), sum(it.h for it in items) + max(reserve)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if fill(mid):
+                hi = mid
+            else:
+                lo = mid + 1
+        return lo
+
+    lo = lowest()
+    # 세로로 긴 사진 하나 때문에 단 끝이 크게 비면, 단 길이가 고르게 되는 가장 가까운 문단 경계로 사진을 옮긴다 (seoul_rocket)
+    ideal = (sum(it.h for it in items) + sum(reserve)) / n
+    big = [it for it in items if it.kind == "image" and it.h > 0.4 * lo]
+    if n >= 3 and len(big) == 1 and lo > 1.12 * ideal:
+        k0, best = items.index(big[0]), (lo, 0, items)
+        rest = [it for it in items if it is not big[0]]
+        for j in range(1, len(rest) + 1):
+            if j < len(rest) and not (rest[j - 1].kind in ("line", "packed", "slice") and rest[j - 1].para != rest[j].para):
+                continue
+            items = rest[:j] + big + rest[j:]
+            best = min(best, (lowest(), abs(j - k0), items), key=lambda t: (round(t[0] / (0.03 * ideal)), t[1]))
+        lo, items = best[0], best[2]
     cols = fill(lo)
     cols += [[] for _ in range(n - len(cols))]
     # 단 끝 문장이 다음 단 첫 줄로 곧바로 이어지고 문장 중간이 끊기지 않도록, 그림·블록을

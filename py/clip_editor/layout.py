@@ -74,6 +74,7 @@ class Layout:
     column_width: int | None = None
     flow: list[FlowItem] = field(default_factory=list)
     joins: dict[str, bool] = field(default_factory=dict)
+    flat: bool = False  # 글 뒤에 깔린 사진을 지운 지면(photobg.flatten) 기준의 좌표다
 
     def to_json(self) -> dict:
         r = lambda v: v.as_list() if v else None  # noqa: E731
@@ -86,6 +87,7 @@ class Layout:
             "column_width": self.column_width,
             "flow": [f.to_json() for f in self.flow],
             "joins": self.joins,
+            **({"flat": True} if self.flat else {}),
         }
 
     def save(self, path: str | Path) -> None:
@@ -122,6 +124,7 @@ class Layout:
             column_width=d.get("column_width"),
             flow=flow,
             joins={str(k): bool(v) for k, v in (d.get("joins") or {}).items()},
+            flat=bool(d.get("flat")),
         )
 
     @classmethod

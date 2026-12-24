@@ -427,6 +427,12 @@ def repack(p: Paragraph, m: Metrics, joins: dict | None = None, default: str = "
         row.append((a, g, space))
         width += g + a.w
 
+    # 사진 윤곽을 살짝 비켜 간 줄(단 폭의 86% 이상)은 낱말을 다시 잇지 않는다: 줄바꿈과 간격을 그대로 두고 단 폭까지만 늘린다 (seoul_rocket)
+    keep = all(sum(a.w + a.gap_before for a in l.atoms[1:]) + l.atoms[0].w + (l.atoms[0].gap_before if l.indent and i == 0 else 0) >= 0.86 * cw
+               for i, l in enumerate(p.lines[:-1]) if l.atoms) and len(p.lines) > 1
+    if keep:
+        rows = [[(a, (a.gap_before if k or (li == 0 and l.indent) else 0), a.space) for k, a in enumerate(l.atoms)] for li, l in enumerate(p.lines)]
+
     packed: list[PackedLine] = []
     for ri, row in enumerate(rows):
         if not row:
@@ -436,7 +442,11 @@ def repack(p: Paragraph, m: Metrics, joins: dict | None = None, default: str = "
         used = sum(a.w for a, _, _ in row) + sum(gaps)
         extra = 0 if last else max(0, cw - used)
         add = [0] * len(row)
-        if extra and len(row) > 1:
+        if extra and keep and len(row) > 1:
+            part = np.cumsum([0 if k == 0 or row[k][0].glued else max(1, row[k][1]) for k in range(len(row))])  # 넓은 간격일수록 더 늘린다
+            to = np.round(part * (extra / max(1, part[-1]))).astype(int)
+            add = [int(v) for v in np.diff(to, prepend=0)]
+        elif extra and len(row) > 1:
             spaces = [k for k in range(1, len(row)) if row[k][2]]
             allk = [k for k in range(1, len(row)) if not row[k][0].glued] or list(range(1, len(row)))
             if spaces:

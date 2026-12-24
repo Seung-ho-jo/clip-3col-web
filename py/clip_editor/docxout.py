@@ -114,7 +114,8 @@ def toc_lines(arts: list[Article], day: datetime.date) -> list[str]:
     for i, a in enumerate(arts):
         if i and a.join:
             continue
-        src = ", ".join(x for x in (a.press.strip(), a.place.strip(), "" if _same_day(a.date, day) else a.date.strip()) if x)
+        place = re.sub(r"(?<![0-9A-Za-z])([A-Z]?)0*(\d{1,3})\s*면?$", r"\1\2면", a.place.strip())  # B01 → B1면
+        src = ", ".join(x for x in (a.press.strip(), place, "" if _same_day(a.date, day) else a.date.strip()) if x)
         out.append(a.title.strip() + (f" ({src})" if src else ""))
     return out
 

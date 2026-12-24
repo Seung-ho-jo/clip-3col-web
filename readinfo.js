@@ -4,7 +4,7 @@
   const PRESS = {
     "조선일보": "朝鮮日報 chosun.com", "중앙일보": "JoongAng joongang", "동아일보": "東亞日報 donga.com", "경향신문": "khan.co", "한겨레": "hani.co",
     "한국일보": "hankookilbo", "서울신문": "seoul.co", "세계일보": "segye.com", "국민일보": "kmib", "문화일보": "munhwa.com",
-    "매일경제": "mk.co 매경", "한국경제": "hankyung 한경닷컴", "서울경제": "sedaily", "머니투데이": "mt.co", "파이낸셜뉴스": "fnnews", "헤럴드경제": "heraldcorp",
+    "매일경제": "mk.co 매경", "매일일보": "m-i.kr", "한국경제": "hankyung 한경닷컴", "서울경제": "sedaily", "머니투데이": "mt.co", "파이낸셜뉴스": "fnnews", "헤럴드경제": "heraldcorp",
     "아시아경제": "asiae", "이데일리": "edaily", "아주경제": "ajunews", "이투데이": "etoday", "디지털타임스": "dt.co", "전자신문": "etnews",
     "아시아투데이": "asiatoday", "뉴스1": "news1.kr", "뉴시스": "newsis", "연합뉴스": "yna.co", "연합뉴스TV": "", "뉴스핌": "newspim", "뉴데일리": "newdaily",
     "머니S": "moneys", "조선비즈": "chosunbiz", "비즈워치": "bizwatch", "더벨": "thebell", "블로터": "bloter", "지디넷코리아": "zdnet", "아이뉴스24": "inews24",
@@ -65,17 +65,22 @@
     text = text.replace(/미\s*(\d)\s*면/g, "01$1면");  // 016면의 01 을 '미'로 읽은 것
     const rest = text.replace(/20\d\d\s*[-.\/년]\s*\d{1,2}\s*[-.\/월]\s*\d{1,2}\s*일?/g, " ").replace(/\d{1,2}:\d{2}/g, " ").replace(/\([월화수목금토일]\)/g, " ");
     const m = rest.match(/([A-Z]?)0*(\d{1,3})\s*면/) || rest.match(/(?:^|\s)([A-Z]?)0*(\d{1,3})\s*\(/) || rest.match(/(?:^|\s)([A-Z]?)0*(\d{1,3})\s*$/);
-    if (!m && !no) return "";
+    if (no === "?") no = m && m[1] ? m[1] + m[2] : "";  // 앞에 붙은 글자(B·C)를 모르면 틀린 면을 적지 않는다
+    else if (!no && m) no = m[1] + m[2];
+    if (!no) return "";
     const sec = rest.match(/\(\s*([^()\n]*[가-힣][^()\n]*?)\s*\)/);
-    let page = no || (m[1] || "") + m[2];
+    let page = no;
     if (/^[68]\d\d$/.test(page)) page = "B" + String(+page.slice(1));  // B02면의 B 를 6·8 로 읽은 것
     return placeOf(sec && squash(sec[1]).replace(/^[^가-힣]{1,3},과학/, "IT,과학"), page);
   }
   // '경제, 19면'. 구분 안의 쉼표는 점으로 바꿔 칸이 늘어 보이지 않게 한다 (IT,과학 → IT·과학)
-  const placeOf = (sec, page) => (sec ? sec.trim().replace(/\s*,\s*/g, "·") + ", " : "") + page + "면";
+  const placeOf = (sec, page) => (sec && !isPress(sec) ? sec.trim().replace(/\s*,\s*/g, "·") + ", " : "") + page + "면";
+  const isPress = (x) => !!x && NAMES.some((n) => squash(n) === squash(x));
+  const REGION = "서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|호남|경북|경남|영남|제주|수도권";
   const SECTION = "(?:[가-힣]{0,4}(?:종합|경제|산업|사회|정치|국제|문화|기획|기업|유통|금융|증권|부동산|생활|소비자|스포츠|오피니언|사설|라이프|비즈|커머스|정책|지역|전국|건강|과학|특집|피플|인물|마켓|프라이스)(?:[&·\\/][가-힣A-Z]{2,6})?)";
   function tidy(s) {
-    return s.replace(/[`´]/g, "'").replace(/[.。]*…[.…。]*|\.{3,}|‥+/g, "…").replace(/\s*[ㆍ・•]\s*-?\s*/g, "·").replace(/[|｜{}~_\\]+/g, " ").replace(/(^|\s)[ㄱ-ㅎㅏ-ㅣ]+(?=\s|$)/g, " ").replace(/\s+/g, " ")
+    if ((s.match(/["“”]/g) || []).length === 1) s = s.replace(/(^|[\s…])(['‘])([^'’"“”]+)["”]/, (m, p, q, t) => p + q + t + (q === "‘" ? "’" : "'"));  // '온정 릴레이" → 짝 맞춤
+    return s.replace(/[`´]/g, "'").replace(/[.。]*…[.…。]*|\.{3,}|‥+/g, "…").replace(/\s*[ㆍ・•]\s*-?\s*/g, "·").replace(/[|｜{}~_\\、]+/g, " ").replace(/(^|\s)[ㄱ-ㅎㅏ-ㅣ]+(?=\s|$)/g, " ").replace(/\s+/g, " ")
       .replace(/^[^가-힣A-Za-z0-9"'“‘\[(<「]+/, "").trim();
   }
   // 여러 줄 제목 잇기: 본문에 붙어 나오는 낱말이면 줄이 낱말 가운데서 끊긴 것
@@ -91,14 +96,16 @@
   }
   const med = (v) => v.slice().sort((a, b) => a - b)[v.length >> 1] || 0;
   // tesseract 의 blocks → [{text, x0,y0,x1,y1, h(글자 높이), conf}]
-  function linesOf(data) {
+  // title: 제목 칸만 오린 그림. 잡음이 들어올 일이 없으므로 확신이 낮아도 한글 낱말은 버리지 않는다
+  function linesOf(data, title) {
+    const sure = (w, end) => title && hangul(w.text) >= (end ? 2 : 1);
     const out = [];
     for (const bl of data.blocks || []) for (const p of bl.paragraphs) for (const l of p.lines) {
       const ws = l.words.filter((w) => w.text.trim());
       let text = l.text.trim();  // 낱말 상자는 글자마다 쪼개져 있어 띄어쓰기는 줄 글자를 따른다
       const drop = (w, end) => { const t = w.text.trim(); if (end ? text.endsWith(t) : text.startsWith(t)) text = (end ? text.slice(0, -t.length) : text.slice(t.length)).trim(); };
-      while (ws.length > 1 && (ws[ws.length - 1].confidence < 45 || !/[가-힣A-Za-z0-9…"'”’?!\])]/.test(ws[ws.length - 1].text))) drop(ws.pop(), true);  // 줄 끝 아이콘
-      while (ws.length > 1 && ws[0].confidence < 30) drop(ws.shift(), false);
+      while (ws.length > 1 && !sure(ws[ws.length - 1], true) && (ws[ws.length - 1].confidence < 45 || !/[가-힣A-Za-z0-9…"'”’?!\])]/.test(ws[ws.length - 1].text))) drop(ws.pop(), true);  // 줄 끝 아이콘
+      while (ws.length > 1 && !sure(ws[0]) && ws[0].confidence < 30) drop(ws.shift(), false);
       if (!ws.length || !text) continue;
       out.push({ text, h: med(ws.filter((w) => hangul(w.text)).map((w) => w.bbox.y1 - w.bbox.y0)), conf: l.confidence,
                  x0: ws[0].bbox.x0, y0: l.bbox.y0, x1: ws[ws.length - 1].bbox.x1, y1: l.bbox.y1 });
@@ -147,6 +154,14 @@
   // 파일 이름에서: '경향신문_떡하니 장르가 된 떡볶이 맛' · '[경향신문] 제목' · '20261110_경향신문_18면_제목' · '제목 (경향신문)' …
   const EDGE = "\\s_\\-\\[\\](){}<>【】|,·:/";
   const GENERIC = /^(예시|스크린\s?샷|캡[처쳐]|화면|이미지|사진|무제|제목\s?없음|새\s?파일|다운로드|기사|지면|스캔|KakaoTalk|IMG|image|screenshot|capture|scan|page|download|clip)[\s\d_.()\-가-힣]{0,12}$/i;
+  // 제목 끝에 딸려 온 구분·면('… 로켓 배송 경제 B01', '… 이전 종합')을 떼어 낸다. sec 을 알면 그 구분만
+  function trimTail(title, sec) {
+    const part = sec ? sec.split("·")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : `(?:${SECTION}|${REGION})`;
+    const m = title.match(new RegExp(`^(.*\\S)\\s+(${sec ? `${part}[가-힣&·/]{0,6}` : part})(?:\\s*([A-Z]?)0*(\\d{1,3})\\s*면?)?\\s*$`));
+    if (!m || squash(m[1]).length < 6) return null;
+    if (!m[4] && /(?:^|\s)(한국|우리|세계|글로벌|지역|국가|내수|실물|한반도|북한|미국|중국|일본|유럽|올해|내년|민생|서민)$/.test(m[1])) return null;  // '살아나는 한국 경제'
+    return { title: m[1], sec: m[2], page: m[4] ? m[3] + m[4] : "" };
+  }
   function fromName(name) {
     let t = " " + name.normalize("NFC").replace(/\.(jpe?g|png|gif|webp|bmp|tiff?|heic)$/i, "").replace(/\s*(\(\d{1,2}\)|- 복사본|_3단)\s*$/g, "") + " ";
     const out = { title: "", press: "", date: "", place: "" };
@@ -154,7 +169,10 @@
     const form = t.match(/^\s*(?:\d{1,2}\.\s+)?(.*\S)\s*[(\[]\s*([^()\[\],]{2,14}?)\s*,\s*(?:([^()\[\]]{1,20}?)\s*,\s*)?([A-Z]?)0*(\d{1,3})\s*면\s*(?:,\s*(\d{1,2})월\s*(\d{1,2})일\s*)?[)\]]\s*$/);
     if (form) {
       const name = NAMES.find((n) => squash(n) === squash(form[2])) || nameIn(form[2]) || form[2];
-      return { title: form[1].replace(/[_\s]+/g, " ").trim(), press: name, place: placeOf(form[3], form[4] + form[5]), date: form[6] ? `${+form[6]}월 ${+form[7]}일` : "" };
+      let title = form[1].replace(/[_\s]+/g, " ").trim(), sec = isPress(form[3]) || squash(form[3] || "") === squash(name) ? "" : form[3];
+      const tail = trimTail(title, sec);
+      if (tail) { title = tail.title; sec = sec || tail.sec; }
+      return { title, press: name, place: placeOf(sec, form[4] + form[5]), date: form[6] ? `${+form[6]}월 ${+form[7]}일` : "" };
     }
     const HARD = "_\\[\\](){}<>【】|,/";
     const take = (re, fn) => { const m = t.match(re); if (m && fn(m) !== false) t = t.slice(0, m.index) + " _ " + t.slice(m.index + m[0].length); };
@@ -164,7 +182,12 @@
     take(/(?<!\d)20\d\d\s*[-._년\/]\s*(\d{1,2})\s*[-._월\/]\s*(\d{1,2})(?!\d)\s*일?(\s*\([월화수목금토일]\))?/, (m) => day(m[1], m[2]));
     if (!out.date) take(/(?<!\d)(?:20)?\d\d([01]\d)([0-3]\d)(?!\d)/, (m) => day(m[1], m[2]));
     if (!out.date) take(new RegExp(`(?:(?<=(?:^|[${HARD}])\\s*)(\\d{1,2})월\\s*(\\d{1,2})일(?=[${EDGE}])|(?<=[${EDGE}])(\\d{1,2})월\\s*(\\d{1,2})일(?=\\s*(?:$|[${HARD}])))`), (m) => day(m[1] || m[3], m[2] || m[4]));
-    take(new RegExp(`(?<=[${EDGE}])([A-Z]?)0*(\\d{1,3})\\s*면(\\s*\\(([가-힣A-Z,/]{2,12})\\))?(?=[${EDGE}])`), (m) => { out.place = placeOf(m[4], m[1] + m[2]); });
+    // '제목 경제 B01' · '제목 종합 05면 (동아일보)' · '제목 라이프 21면 서울경제': 구분과 면이 나란히 적힌 것
+    take(new RegExp(`(?<=[${EDGE}])(${SECTION}|${REGION})[\\s_,(]*(?:([A-Z])0*(\\d{1,3})\\s*면?|0+(\\d{1,2})\\s*면?|(\\d{1,3})\\s*면)(?=[${EDGE}])`), (m) => {
+      if (isPress(m[1])) return false;
+      out.place = placeOf(m[1], (m[2] || "") + (m[3] || m[4] || m[5]));
+    });
+    if (!out.place) take(new RegExp(`(?<=[${EDGE}])([A-Z]?)0*(\\d{1,3})\\s*면(\\s*\\(([가-힣A-Z,/]{2,12})\\))?(?=[${EDGE}])`), (m) => { out.place = placeOf(m[4], m[1] + m[2]); if (isPress(m[4])) out.press = NAMES.find((n) => squash(n) === squash(m[4])); });
     if (out.place && !out.place.includes(",")) take(new RegExp(`[${HARD}]\\s*(${SECTION})\\s*(?=[${HARD}])`), (m) => { out.place = m[1] + ", " + out.place; });
     if (!out.place) take(new RegExp(`(?<=[${EDGE}])온라인(뉴스)?(?=\\s*[_\\-\\])|,]|\\s*$)`), () => { out.place = "온라인뉴스"; });
     // 매체: 앞이나 끝, 또는 _ [ ] ( ) 로 떨어져 있는 이름만 (제목 속 낱말을 매체로 보지 않게)
@@ -172,13 +195,17 @@
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
     const known = [...NAMES, ...Object.values(PRESS).flatMap((v) => v.split(" ")).filter((w) => /^[가-힣一-龥]{2,}$/.test(w))].map(esc).join("|");
     const press = (m) => { out.press = nameIn(m[1]) || NAMES.find((n) => squash(n) === squash(m[1])) || squash(m[1]); };
-    take(new RegExp(`[${HARD}]\\s*(${known})\\s*(?=[${HARD}]|-\\s|\\s-|\\s*$)[\\])}>】]?`), press);
+    if (!out.press) take(new RegExp(`[${HARD}]\\s*(${known})\\s*(?=[${HARD}]|-\\s|\\s-|\\s*$)[\\])}>】]?`), press);
     if (!out.press) take(new RegExp(`^[\\s_\\-\\[\\](){}<>【】]*(${known})(?=[${EDGE}])[\\s\\])}>】]*`), (m) => (/^(인사이트|시장경제)$/.test(m[1]) && !/[_\-\])】]/.test(t.slice(m[0].length - 1, m[0].length + 1)) ? false : press(m)));
     if (!out.press) take(new RegExp(`[\\s\\-(](${known})\\s*\\)?\\s*$`), press);
     // 목록에 없는 매체라도 떨어져 있고 이름꼴이면 받는다
     if (!out.press) take(new RegExp(`(?:^\\s*|[${HARD}]\\s*)([가-힣A-Za-z0-9]{1,8}(?:신문|일보|경제|뉴스|투데이|타임스|타임즈|저널|데일리|방송))\\s*[${HARD}]`), press);
     const title = cut(t.replace(/([\[(,])[\s_,\])]*$/, " ").replace(/[_\s]+/g, " ").replace(/\(\s*[,\s]*\)|\[\s*\]/g, " ").replace(/\s+/g, " "));
     if (hangul(title) >= 5 && !GENERIC.test(title)) out.title = title;
+    if (out.title && out.place) {  // 면은 적혀 있는데 구분이 제목 끝에 딸려 남은 것
+      const sec = out.place.includes(",") ? out.place.split(",")[0] : "", tail = trimTail(out.title, sec);
+      if (tail) { out.title = tail.title; if (!sec) out.place = placeOf(tail.sec, out.place); out.place = out.place.replace(/면면$/, "면"); }
+    }
     if (!out.title && !out.press && GENERIC.test(cut(name.normalize("NFC").replace(/\.\w+$/, "")).replace(/[\d_.\-\s]+.*$/, "") || "image")) out.date = "";  // 캡처한 날짜일 뿐
     return out;
   }
@@ -191,7 +218,7 @@
     if (rd.date && !(out.date && full(out.place))) { const t = (await recognize(rd.date, "6")).text; out.date = out.date || dateIn(t); fill(placeIn(t, rd.page_no)); }
     if (!out.press && rd.press) out.press = nameLike((await recognize(rd.press, "7")).text);
     if (rd.title && !out.title) {
-      const ls = linesOf(await recognize(rd.title, "6")).filter((l) => /[가-힣A-Za-z0-9]/.test(l.text) && l.conf > 30);
+      const ls = linesOf(await recognize(rd.title, "6"), true).filter((l) => /[가-힣A-Za-z0-9]/.test(l.text) && (l.conf > 30 || hangul(l.text) >= 5));
       out.title = tidy(joinLines(ls.map((l) => l.text.trim()), ""));
     }
     if (rd.page && (!out.title || !out.press || !out.date || !out.place)) {
@@ -200,6 +227,8 @@
       fill(p.place); for (const k in p) if (!out[k]) out[k] = p[k];
     }
     if (hangul(out.title) < 3) out.title = "";
+    const tail = have.title && full(out.place) && trimTail(out.title, out.place.split(",")[0]);
+    if (tail) out.title = tail.title;
     return out;
   }
   root.ReadInfo = { read, fromName, dateIn, placeIn, nameLike, nameIn, tidy, joinLines };

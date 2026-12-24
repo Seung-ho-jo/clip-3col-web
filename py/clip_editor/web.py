@@ -117,34 +117,36 @@ def _wide(page: Page, layout) -> bool:
 def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode: str = "edit") -> dict:
     """mode "auto": 본문이 3단 이하면 편집하지 않고 원본 그대로 쓴다고 알린다 (asis). "edit": 무조건 3단으로 짠다."""
     stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
+    from .photobg import detect_any
+
     path = _load(image_bytes)
     if str(mode) != "auto":
-        layout, preview = detect(path)
+        layout, preview = detect_any(path)
     else:
         try:
-            layout, preview = detect(path)
+            layout, preview = detect_any(path)
             cols = count_columns(layout)
         except Exception:  # 온라인 기사처럼 지면이 아니면 감지가 실패할 수 있다 → 원본 그대로
             layout, cols = None, 0
         # 본문은 2~3단이어도 도표·사진까지 치면 네 단 넘게 넓은 지면은 원본 그대로 넣으면 글자가 작아진다 → 3단으로 짠다
-        if 2 <= cols <= 3 and _wide(Page(path), layout):
+        if 2 <= cols <= 3 and _wide(Page(layout.image), layout):
             _state[str(key)] = {"layout": layout, "stem": stem}
             try:
                 out = _run(str(key), layout, preview)
             except Exception:
                 out = {"ok": False}
             if out["ok"]:
-                out["read"] = reading(Page(path), layout, out["char_h"], max(4, cols))
+                out["read"] = reading(Page(layout.image), layout, out["char_h"], max(4, cols))
                 return out
         if cols <= 3:
-            page = Page(path)
+            page = Page(layout.image if layout else path)
             char_h = estimate_char_h(page)
             # 가로로 넓은 지면인데 본문 단을 못 찾았으면 감지가 틀렸을 수 있다
             return {"asis": True, "cols": cols, "char_h": char_h, "unsure": cols <= 1 and page.w > page.h,
                     "read": reading(page, layout, char_h, cols)}
     _state[str(key)] = {"layout": layout, "stem": stem}
     out = _run(str(key), layout, preview)
-    out["read"] = reading(Page(path), layout, out["char_h"], out["cols"])  # 목차용 제목·매체·날짜를 읽을 그림
+    out["read"] = reading(Page(layout.image), layout, out["char_h"], out["cols"])  # 목차용 제목·매체·날짜를 읽을 그림
     return out
 
 
@@ -173,6 +175,10 @@ def restore(image_bytes, filename: str, key: str, layout_json: str) -> None:
 
     d = json.loads(str(layout_json))
     d["image"] = _load(image_bytes)
+    if d.get("flat"):
+        from .photobg import flatten_file
+
+        d["image"] = flatten_file(d["image"]) or d["image"]
     stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
     _state[str(key)] = {"layout": Layout.from_json(d), "stem": stem}
 
