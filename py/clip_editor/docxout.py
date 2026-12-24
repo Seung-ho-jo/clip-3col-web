@@ -7,9 +7,8 @@
 - 첫머리에 <목차>: '▶ 식품/유통업계 관련 뉴스' 아래 '1. 제목 (매체, 면, 날짜)'. 번호는 1, 2, 3 … 순서대로
 - 기사는 목차 순서대로 기사마다 새 쪽, 첫 기사 위에 '▶ … 관련 뉴스'
 
-기사끼리 본문 글자 크기를 똑같이 맞춘다: 본문 글자 높이를 모두 s mm 로 놓는다.
-s 는 TARGET_MM 에서 시작해 가장 넓은·긴 기사가 한 쪽에 들어갈 만큼 줄이되 FLOOR_MM 밑으로는 내리지 않는다.
-그래도 넘치면 1단짜리(온라인) 기사는 빈 줄에서 잘라 다음 쪽으로 잇고, 그 밖의 기사는 그 기사만 줄인다.
+본문 글자 높이를 모두 TARGET_MM 로 똑같이 맞춘다. 한 쪽보다 큰 기사는 그 기사만 쪽에 맞게 줄이고 나머지는 그대로 둔다.
+길어서 넘치는 1단짜리(온라인) 기사는 빈 줄에서 잘라 다음 쪽으로 잇는다. 기사는 쪽의 위아래 가운데에 놓는다.
 """
 
 from __future__ import annotations
@@ -24,9 +23,9 @@ import numpy as np
 from PIL import Image, ImageOps
 
 EMU_PER_MM = 36000
-BODY_W, BODY_H = 170.0, 224.0  # 양식 여백 안쪽 (띠 아래 ~ '홍 보 팀' 위, '▶' 줄 자리는 뺌)
-TARGET_MM = 3.0  # 사람이 만든 클리핑 PDF 의 본문 글자 높이
-FLOOR_MM = 2.3
+BODY_W, BODY_H = 186.0, 224.0  # 기사가 쓸 수 있는 자리 (띠 아래 ~ '홍 보 팀' 위, '▶' 줄 자리는 뺌)
+SIDE = 454  # 기사는 글 여백(170mm)보다 양옆으로 8mm 씩 넓게 (twip)
+TARGET_MM = 3.3  # 본문 글자 높이 (사람이 만든 클리핑 PDF 는 3.0)
 PINK = "E21776"
 SECTION = "식품/유통업계 관련 뉴스"
 
@@ -76,16 +75,6 @@ def split_rows(img: Image.Image, limit: int) -> list[Image.Image]:
     if top < img.height:
         out.append(img.crop((0, top, img.width, img.height)))
     return out
-
-
-def common_size(arts: list[tuple[int, int, int, bool]]) -> float:
-    """(가로px, 세로px, 글자높이px, 잘라 이을 수 있나) 들에 공통으로 쓸 글자 높이(mm)."""
-    s = TARGET_MM
-    for w, h, ch, can_split in arts:
-        s = min(s, BODY_W * ch / w)
-        if not can_split:
-            s = min(s, BODY_H * ch / h)
-    return max(FLOOR_MM, s)
 
 
 FONT = '<w:rFonts w:ascii="맑은 고딕" w:eastAsia="맑은 고딕" w:hAnsi="맑은 고딕"/>'
@@ -158,16 +147,15 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
     day = datetime.date.fromisoformat(date)
     imgs = []
     for a in articles:
-        im = Image.open(io.BytesIO(a.data))
+        im = Image.open(io.BytesIO(a.data), formats=("JPEG", "PNG", "WEBP", "GIF", "BMP"))
         fmt = "JPEG" if im.format == "JPEG" else "PNG"
         im = ImageOps.exif_transpose(im).convert("RGB")
         imgs.append((_trim(im) if a.asis else im, fmt))
     can_split = [a.asis and a.cols <= 1 for a in articles]
-    s = common_size([(im.width, im.height, max(1, a.char_h), c) for a, (im, _), c in zip(articles, imgs, can_split)])
 
     body, rels, media = [_toc(articles)], [], []
     for i, (a, (im, fmt), split) in enumerate(zip(articles, imgs, can_split)):
-        mm = min(s / max(1, a.char_h), BODY_W / im.width)  # 1px 이 몇 mm 인가
+        mm = min(TARGET_MM / max(1, a.char_h), BODY_W / im.width)  # 1px 이 몇 mm 인가
         if not split:
             mm = min(mm, BODY_H / im.height)
         pieces = split_rows(im, int(BODY_H / mm)) if split else [im]
@@ -181,7 +169,10 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
             media.append((f"word/media/image{n}.{ext}", buf.getvalue()))
             rels.append(f'<Relationship Id="img{n}" Type="{REL}/image" Target="media/image{n}.{ext}"/>')
             cx, cy = int(piece.width * mm * EMU_PER_MM), int(piece.height * mm * EMU_PER_MM)
-            ppr = (BREAK if i and k == 0 else "") + '<w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/>'
+            # 쪽 가운데: 남는 높이의 절반만큼 빈 줄을 먼저 놓는다 (빈 줄이 새 쪽을 연다)
+            top = max(20, int((BODY_H - piece.height * mm) / 2 * 1440 / 25.4))
+            body.append(_para(ppr=(BREAK if i or k else "") + f'<w:spacing w:before="0" w:after="0" w:line="{top}" w:lineRule="exact"/>'))
+            ppr = f'<w:spacing w:before="0" w:after="0"/><w:ind w:left="-{SIDE}" w:right="-{SIDE}"/><w:jc w:val="center"/>'
             body.append(_para(_drawing(f"img{n}", n, cx, cy, a.title or f"기사 {n}"), ppr))
 
     doc = (f"{XML}<w:document {NS}><w:body>{''.join(body)}<w:sectPr>"

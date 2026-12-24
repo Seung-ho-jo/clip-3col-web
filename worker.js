@@ -31,8 +31,9 @@ function progress(v) {
 }
 const realFetch = self.fetch.bind(self);
 self.fetch = async (input, opt) => {
-  const res = await realFetch(input, opt);
   const url = typeof input === "string" ? input : input.url || String(input);
+  if (new URL(url, base).origin !== self.location.origin) throw new Error("다른 주소로는 연결하지 않습니다");  // 이미지가 밖으로 나갈 길을 막는다
+  const res = await realFetch(input, opt);
   if (!url.includes("/pyodide/") || !res.ok || !res.body) return res;
   const count = new TransformStream({ transform(chunk, c) { got += chunk.byteLength; progress(Math.min(0.92, 0.92 * got / TOTAL)); c.enqueue(chunk); } });
   return new Response(res.body.pipeThrough(count), { status: res.status, headers: res.headers });

@@ -25,6 +25,7 @@ from .readinfo import reading
 from .report import to_markdown
 
 _state: dict = {}
+FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP")  # 쓰지 않는 드문 형식의 해독기는 열지 않는다 (보안)
 
 
 def _jpg(img: Image.Image, quality: int = 92) -> bytes:
@@ -103,7 +104,7 @@ def _load(image_bytes) -> str:
     if hasattr(image_bytes, "to_py"):  # Pyodide: JS Uint8Array → memoryview
         image_bytes = image_bytes.to_py()
     path = os.path.join(tempfile.mkdtemp(), "page.png")
-    Image.open(io.BytesIO(bytes(image_bytes))).convert("RGB").save(path)
+    Image.open(io.BytesIO(bytes(image_bytes)), formats=FORMATS).convert("RGB").save(path)
     return path
 
 
