@@ -88,6 +88,26 @@
     const v = a.out.summary, n = [v.missing && `빠진 글자 ${v.missing}곳`, v.duplicated && `겹친 글자 ${v.duplicated}곳`].filter(Boolean).join(", ");
     return `원본과 비교해 주세요: ${n || "그림에 가려진 글자가 있을 수 있습니다"}. 틀린 곳은 '영역 고치기'에서 고칠 수 있습니다.`;
   }
+  // 한 기사가 이미지 여러 장이면 뒤 장의 part 에 첫 장의 id 를 적어 묶는다 (번호·목차는 첫 장 하나)
+  const headOf = (a) => a.part || a.id;
+  function regroup() {
+    let head = null;
+    for (const a of state.articles) { const was = a.part; if (!head || a.part !== head) { a.part = ""; head = a.id; } if (was !== a.part) persist(a); }
+  }
+  const heads = () => state.articles.filter((a) => !a.part);
+  function join(id) {
+    const i = state.articles.findIndex((a) => a.id === id); if (i < 1) return;
+    const to = headOf(state.articles[i - 1]);
+    for (const a of state.articles) if (headOf(a) === id) { a.part = to; persist(a); }
+    persistMeta(); renderList(); fillInfo();
+  }
+  function unjoin(id) {  // 이 장부터 뒤 장까지 새 기사로
+    const i = state.articles.findIndex((a) => a.id === id), old = state.articles[i].part;
+    state.articles[i].part = ""; persist(state.articles[i]);
+    for (const a of state.articles.slice(i + 1)) if (a.part === old) { a.part = id; persist(a); }
+    persistMeta(); renderList(); fillInfo();
+  }
+
   let dragId = null;
   function renderList() {
     if (dragId) return;  // 끄는 중에는 줄을 다시 그리지 않는다 (놓으면 그린다)
@@ -98,7 +118,8 @@
     let after = false;
     const put = (li) => (after || info.parentNode !== ul ? ul.append(li) : ul.insertBefore(li, info));
     const n = state.articles.length;
-    $("count").textContent = n + "개";
+    const nh = heads().length; $("count").textContent = nh + "개" + (n > nh ? ` (이미지 ${n}장)` : "");
+    let num = 0;
     $("list-empty").hidden = n > 0;
     $("list-note").hidden = $("clear-all").hidden = !n;
     updateWord();
@@ -107,13 +128,13 @@
       const li = document.createElement("li");
       li.setAttribute("aria-current", String(a.id === state.cur));
       li.tabIndex = 0; li.draggable = true; li.dataset.id = a.id;
-      const no = document.createElement("span"); no.className = "no"; no.textContent = i + 1;
+      const no = document.createElement("span"); no.className = "no"; no.textContent = a.part ? "↳" : ++num; if (a.part) li.classList.add("part");
       const th = document.createElement("img"); th.alt = ""; th.src = (a.mode === "edit" && a.thumb) || a.origUrl; th.draggable = false;
       const tx = document.createElement("div"); tx.style.minWidth = "0";
       const nm = document.createElement("span"); nm.className = "nm"; nm.style.display = "block"; nm.textContent = a.title || a.name; nm.title = a.file.name;
       const [label, cls] = labelOf(a);
       const st = document.createElement("span"); st.className = "st " + cls; st.textContent = label;
-      const src = document.createElement("span"); src.className = "src"; src.textContent = sourceOf(a);
+      const src = document.createElement("span"); src.className = "src"; src.textContent = a.part ? "위 기사에 묶임" : sourceOf(a);
       nm.dataset.nm = src.dataset.src = a.id;
       const sub = document.createElement("span"); sub.className = "meta"; sub.append(src, st); tx.append(nm, sub);
       const ops = document.createElement("div"); ops.className = "ops";
@@ -123,11 +144,13 @@
         b.onclick = (e) => { e.stopPropagation(); fn(); };
         ops.append(b);
       };
-      btn("▲", "위로", i === 0, () => move(a.id, i - 1));
-      btn("▼", "아래로", i === n - 1, () => move(a.id, i + 1));
+      if (a.part) btn("풀기", "묶음에서 풀기", false, () => unjoin(a.id), "tie");
+      else if (i) btn("묶기", "위 기사에 묶기", false, () => join(a.id), "tie");
+      btn("▲", "위로", i === 0, () => step(a.id, -1));
+      btn("▼", "아래로", state.articles.slice(i + 1).every((x) => x.part === a.id), () => step(a.id, 1));
       btn("×", "목록에서 빼기", state.running === a.id, () => removeArticle(a.id), "x");
-      li.onclick = () => select(a.id);
-      li.onkeydown = (e) => { if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(a.id); } };
+      li.onclick = () => { select(a.id); pin(scrollY); };
+      li.onkeydown = (e) => { if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(a.id); pin(scrollY); document.querySelector(`#alist li[data-id="${a.id}"]`).focus({ preventScroll: true }); } };
       const below = (e) => { const b = li.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
       const unmark = () => li.classList.remove("over-top", "over-bot");
       li.ondragstart = (e) => { dragId = a.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", a.name); li.classList.add("drag"); };
@@ -137,20 +160,47 @@
       li.ondrop = (e) => {
         if (!dragId) return;
         e.preventDefault();
-        const id = dragId, from = state.articles.findIndex((x) => x.id === id);
-        let to = i + (below(e) ? 1 : 0); if (from < to) to--;
-        dragId = null; move(id, to);
+        const id = dragId; dragId = null;
+        place(id, a.id, below(e));
       };
       li.append(no, th, tx, ops);
       put(li);
       if (a.id === state.cur) after = true;
     });
   }
-  function move(id, to) {
-    const from = state.articles.findIndex((a) => a.id === id);
-    if (from < 0 || to < 0 || to >= state.articles.length) return;
-    state.articles.splice(to, 0, ...state.articles.splice(from, 1));
-    persistMeta(); renderList();
+  // 첫 장을 옮기면 묶인 장이 함께 가고, 묶인 장은 자기 묶음 안에서만 자리를 바꾼다 (밖으로 끌면 풀린다)
+  function place(id, target, after) {
+    const A = state.articles, me = A.find((a) => a.id === id), t = A.find((a) => a.id === target);
+    if (!me || !t || id === target) return renderList();
+    const block = me.part ? [me] : A.filter((a) => headOf(a) === id);
+    if (block.includes(t)) return renderList();
+    const same = me.part && headOf(t) === me.part;
+    const rest = A.filter((a) => !block.includes(a));
+    let at;
+    if (same) at = Math.max(rest.indexOf(t) + (after ? 1 : 0), rest.findIndex((a) => a.id === me.part) + 1);
+    else {  // 남의 묶음 가운데에는 끼어들지 않는다
+      const g = rest.filter((a) => headOf(a) === headOf(t)); at = after ? rest.indexOf(g[g.length - 1]) + 1 : rest.indexOf(g[0]);
+      if (me.part) { me.part = ""; persist(me); }
+    }
+    rest.splice(at, 0, ...block); state.articles = rest;
+    regroup(); persistMeta(); renderList(); fillInfo();
+  }
+  function step(id, d) {
+    const A = state.articles, me = A.find((a) => a.id === id);
+    const block = me.part ? [me] : A.filter((a) => headOf(a) === id);
+    const t = A[d < 0 ? A.indexOf(block[0]) - 1 : A.indexOf(block[block.length - 1]) + 1];
+    if (me.part && d < 0 && t && t.id === me.part) return unjoinUp(me, t);
+    if (t) place(id, t.id, d > 0);
+  }
+  // 묶음의 둘째 장을 첫 장 위로 올리면 첫 장과 자리를 바꾼다: 목차 정보도 새 첫 장으로 옮긴다
+  function unjoinUp(me, head) {
+    const A = state.articles, i = A.indexOf(head);
+    for (const k of ["title", "press", "place", "date"]) [me[k], head[k]] = [head[k], me[k]];
+    [me.touched, head.touched] = [{ title: true, press: true, place: true, date: true }, head.touched];
+    for (const a of A) if (a.part === head.id) a.part = me.id;
+    me.part = ""; head.part = me.id; A[i] = me; A[i + 1] = head;
+    for (const a of A) if (headOf(a) === me.id) persist(a);
+    persistMeta(); renderList(); fillInfo();
   }
   const sourceOf = (a) => [a.press, a.place, a.date].filter(Boolean).join(", ") || (reading(a) ? "제목·매체 읽는 중" : "매체·날짜 없음");
 
@@ -204,9 +254,9 @@
   function persist(a) {
     if (!state.articles.includes(a)) return;
     const { id, file, name, status, error, joins, out, autoLayout, detect, ...rest } = a;
-    const { mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known } = rest;
+    const { mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known, part } = rest;
     dbRun("articles", "readwrite", (s) => s.put({ id, file, name, status: status === "run" ? "wait" : status, error, joins, out, autoLayout, detect,
-      mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known })).catch(storeFail);
+      mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known, part })).catch(storeFail);
   }
   function persistMeta() {
     dbRun("meta", "readwrite", (s) => s.put({ order: state.articles.map((a) => a.id), cur: state.cur }, "list")).catch(storeFail);
@@ -220,7 +270,7 @@
       const pos = (id) => { const i = meta.order.indexOf(id); return i < 0 ? 1e9 : i; };
       rows.sort((x, y) => pos(x.id) - pos(y.id));
       for (const a of rows) { a.origUrl = URL.createObjectURL(a.file); a.thumb = a.out ? jpgUrl(a.out.result) : null; a.loaded = false; fresh(a); if (!["wait", "done"].includes(a.status)) a.status = a.out ? "done" : "wait"; }
-      state.articles = [...rows, ...state.articles];
+      state.articles = [...rows, ...state.articles]; regroup();
       if (!state.cur) state.cur = rows.some((a) => a.id === meta.cur) ? meta.cur : rows[0].id;
       renderList(); select(state.cur); pump(); readNext();
     } catch { storeFail(); }
@@ -235,19 +285,32 @@
 
   // 기사마다 있어야 하는 값 (예전 버전에서 저장한 목록에도 채운다)
   function fresh(a) {
-    const base = { mode: a.out ? "edit" : "auto", title: a.name, press: "", place: "", date: "", read: null, readNote: "", touched: {}, known: {} };
+    const base = { mode: a.out ? "edit" : "auto", title: a.name, press: "", place: "", date: "", read: null, readNote: "", touched: {}, known: {}, part: "" };
     for (const k in base) if (a[k] === undefined) a[k] = base[k];
     return a;
   }
   function addFiles(files) {
     const imgs = [...files].filter((f) => f.type.startsWith("image/"));
+    // '제목_1.jpg, 제목_2.jpg' 처럼 번호만 다른 파일은 한 기사로 보고 번호 순서로 묶는다
+    const numbered = (f) => { const m = f.name.normalize("NFC").replace(/\.[^.]+$/, "").match(/^(.*[가-힣].*?)[\s_-]+(\d{1,2})$/); return m && ReadInfo.fromName(m[1]).title ? [m[1], +m[2]] : null; };
+    const sets = {}; for (const f of imgs) { const k = numbered(f); if (k) (sets[k[0]] = sets[k[0]] || []).push([k[1], f]); }
+    for (const k in sets) {
+      const v = sets[k].sort((x, y) => x[0] - y[0]);
+      if (v.length < 2 || v[0][0] !== 1 || v.some((x, i) => x[0] !== i + 1)) { delete sets[k]; continue; }
+      const at = Math.min(...v.map((x) => imgs.indexOf(x[1])));
+      for (const x of v) imgs.splice(imgs.indexOf(x[1]), 1);
+      imgs.splice(at, 0, ...v.map((x) => x[1]));
+    }
+    const firstId = {};
     if (!imgs.length) { setStatus("이미지 파일(jpg, png)만 올릴 수 있습니다.", "fail"); return; }
     for (const f of imgs) {
       const a = { id: "a" + Date.now().toString(36) + "-" + (++state.seq), file: f, name: f.name.replace(/\.[^.]+$/, ""), status: "wait", joins: {},
                   origUrl: URL.createObjectURL(f), out: null };
       fresh(a);
       // 파일 이름에 적힌 매체·제목이 먼저, 없는 칸만 이미지에서 읽는다
-      a.known = ReadInfo.fromName(f.name);
+      const set = numbered(f), key = set && sets[set[0]] ? set[0] : "";
+      if (key) { if (firstId[key]) a.part = firstId[key]; else firstId[key] = a.id; }
+      a.known = ReadInfo.fromName(key ? key + ".jpg" : f.name);
       for (const k of ["title", "press", "place", "date"]) if (a.known[k]) a[k] = a.known[k];
       state.articles.push(a);
       if (!state.cur) state.cur = a.id;
@@ -263,6 +326,12 @@
     const i = state.articles.findIndex((a) => a.id === id);
     if (i < 0) return;
     const [a] = state.articles.splice(i, 1);
+    const next = state.articles[i];
+    if (next && next.part === id) {
+      next.part = ""; for (const k of ["title", "press", "place", "date"]) if (a[k] && a[k] !== a.name) next[k] = a[k];
+      for (const x of state.articles) if (x.part === id) { x.part = next.id; persist(x); }
+      persist(next);
+    }
     URL.revokeObjectURL(a.origUrl); if (a.thumb) URL.revokeObjectURL(a.thumb);
     if (a.loaded) worker.postMessage({ type: "forget", key: id });
     dbRun("articles", "readwrite", (s) => s.delete(id)).catch(storeFail);
@@ -292,6 +361,13 @@
     const buf = new Uint8Array(await a.file.arrayBuffer());
     worker.postMessage({ type: "process", key: a.id, bytes: buf, name: a.file.name, mode: a.mode === "auto" ? "auto" : "edit" }, [buf.buffer]);
   }
+
+  // 목록 아래쪽을 눌러도 오른쪽은 기사 첫머리부터: 내려온 만큼 오른쪽을 밀어 놓고, 위로 올리면 따라 올라간다
+  const stage = document.querySelector(".stage"), wide = matchMedia("(min-width: 861px)");
+  let pinned = 0;
+  function pin(y) { pinned = wide.matches ? Math.max(0, y) : 0; stage.style.paddingTop = pinned ? pinned + 14 + "px" : ""; }
+  addEventListener("scroll", () => { if (pinned && scrollY < pinned) pin(scrollY); }, { passive: true });
+  wide.addEventListener("change", () => pin(0));
 
   // 고른 기사를 오른쪽에 보인다 (기사가 없으면 예시).
   function select(id) {
@@ -337,6 +413,7 @@
     const a = m.key ? state.articles.find((x) => x.id === m.key) : null;
     if (m.type === "progress") return setProgress(m.value);
     if (m.kind === "word") return wordDone(m);
+    if (m.kind === "preview" && m.type !== "status") return showPreview(m);
     if (m.type === "status") {
       // 첫 준비 단계(Python 내려받기 등)와 기사 편집 중 메시지만 보인다
       const r = state.articles.find((x) => x.id === state.running);
@@ -386,32 +463,88 @@
 
   // ── 워드로 모으기 ─────────────────────────────────────────
   let wordBusy = false;
+  // 워드에 넣을 묶음: 묶인 장까지 모두 끝난 기사만
+  function readyList() {
+    const wait = new Set(state.articles.filter((a) => a.status !== "done").map(headOf));
+    return state.articles.filter((a) => !wait.has(headOf(a)));
+  }
   function updateWord() {
-    const done = state.articles.filter((a) => a.status === "done").length, left = state.articles.length - done;
-    $("save-word").disabled = wordBusy || !state.ready || !done;
+    const list = readyList(), done = list.filter((a) => !a.part).length, left = heads().length - done;
+    for (const b of ["save-word", "pv-save", "show-pv"]) $(b).disabled = wordBusy || !state.ready || !done;
     $("save-word").textContent = done ? `워드 저장 (${done}개)` : "워드 저장";
     if (!wordBusy) $("word-note").textContent = done && left ? `아직 처리 중인 기사 ${left}개는 빠집니다.` : "";
   }
-  $("save-word").onclick = async () => {
-    const list = state.articles.filter((a) => a.status === "done");
+  async function sendWord(type) {
+    const list = readyList();
     if (!list.length || wordBusy) return;
     wordBusy = true; updateWord();
-    $("word-note").textContent = "워드 파일을 만드는 중" + (state.busy ? " (지금 처리 중인 기사가 끝나면 만듭니다)" : "");
+    const busy = state.busy ? " (지금 처리 중인 기사가 끝나면 만듭니다)" : "";
+    $("word-note").textContent = (type === "word" ? "워드 파일을 만드는 중" : "미리 보기를 만드는 중") + busy;
     const articles = await Promise.all(list.map(async (a) => ({
       data: a.mode === "edit" ? a.out.result_png : new Uint8Array(await a.file.arrayBuffer()),
       char_h: a.mode === "edit" ? a.out.char_h : a.char_h || 20, asis: a.mode !== "edit", cols: a.mode === "edit" ? 3 : a.cols || 0,
-      title: a.title || a.name, press: a.press, place: a.place, date: a.date,
+      title: a.title || a.name, press: a.press, place: a.place, date: a.date, join: !!a.part,
     })));
     const t = new Date();  // 저장하는 당일. 다른 날짜가 필요하면 워드에서 고친다
     state.wordDate = [t.getFullYear(), String(t.getMonth() + 1).padStart(2, "0"), String(t.getDate()).padStart(2, "0")].join("-");
-    worker.postMessage({ type: "word", articles, date: state.wordDate });
-  };
+    state.sent = list.map((a) => a.id);
+    worker.postMessage({ type, articles, date: state.wordDate });
+  }
+  $("save-word").onclick = () => sendWord("word");
+  $("pv-save").onclick = () => { $("pv").close(); sendWord("word"); };
+  $("show-pv").onclick = () => sendWord("preview");
+  $("pv-close").onclick = () => $("pv").close();
+  $("pv").addEventListener("click", (e) => { if (e.target === $("pv")) $("pv").close(); });
+  let pvUrls = [];
+  $("pv").addEventListener("close", () => { pvUrls.forEach((u) => URL.revokeObjectURL(u)); pvUrls = []; $("pv-pages").replaceChildren(); });
+
+  // 쪽 그림: A4(210×297mm)를 비율대로 줄여 그린다. 안쪽 자리는 % 로 놓아 화면 크기에 맞춰진다
+  function showPreview(m) {
+    wordBusy = false; updateWord();
+    if (m.type === "error") { $("word-note").textContent = "미리 보기를 만들지 못했습니다: " + m.message; return; }
+    const d = m.data, W = 210, H = 297, TOP = 38, box = $("pv-pages");
+    const el = (cls, text) => { const x = document.createElement("div"); x.className = cls; if (text) x.textContent = text; return x; };
+    const sheet = (label, id) => {
+      const card = document.createElement(id ? "button" : "div"); card.className = "pv-card"; if (id) card.type = "button";
+      const p = el("pv-sheet"), bar = el("pv-bar"); bar.style.background = d.pink;
+      const foot = el("pv-foot", "홍   보   팀"); foot.style.color = d.pink;
+      p.append(el("pv-head", d.head), bar, foot); card.append(p, el("pv-label", label)); box.append(card);
+      return [card, p];
+    };
+    const section = (p, y) => { const x = el("pv-sec", "▶ " + d.section); x.style.color = d.pink; x.style.top = y / H * 100 + "%"; p.append(x); };
+    const own = sentList();
+    // 목차: 매체가 빈 줄은 눈에 띄게
+    const headsSent = own.filter((a) => a && !a.part), PER = 34;
+    for (let i = 0; i < d.toc.length; i += PER) {
+      const [, p] = sheet(d.toc.length > PER ? `목차 ${i / PER + 1}` : "목차");
+      const toc = el("pv-toc");
+      d.toc.slice(i, i + PER).forEach((t, k) => { const a = headsSent[i + k], row = el(a && !a.press ? "bad" : "", `${i + k + 1}. ${t}`); toc.append(row); });
+      if (!i) { section(p, 34); const t = el("pv-sec", "<목차>"); t.style.color = d.pink; t.style.top = 28 / H * 100 + "%"; p.append(t); }
+      p.append(toc);
+    }
+    d.pages.forEach((pg, i) => {
+      const a = own[pg.index], again = i && d.pages[i - 1].no === pg.no;
+      const [card, p] = sheet(`${pg.no}번${again ? " (이어짐)" : ""}`, a && a.id);
+      if (!i) section(p, 30);
+      for (const it of pg.items) {
+        const im = document.createElement("img"), u = jpgUrl(it.img); pvUrls.push(u); im.src = u; im.alt = "";
+        im.style.width = it.w / W * 100 + "%"; im.style.left = (W - it.w) / 2 / W * 100 + "%"; im.style.top = (TOP + it.y) / H * 100 + "%"; im.style.height = it.h / H * 100 + "%";
+        p.append(im);
+      }
+      if (a) { card.title = "눌러서 이 기사 고치기"; card.onclick = () => { $("pv").close(); if (!state.articles.includes(a)) return; select(a.id);
+        document.querySelector(`#alist li[data-id="${a.id}"]`).scrollIntoView({ block: "center" }); pin(scrollY); }; }
+    });
+    const blank = headsSent.filter((a) => !a.press).length;
+    $("pv-info").textContent = `기사 ${d.toc.length}개 · ${box.children.length}쪽` + (blank ? ` · 매체가 빈 기사 ${blank}개` : "");
+    $("pv").showModal(); $("pv-pages").scrollTop = 0;
+  }
+  const sentList = () => state.sent.map((id) => state.articles.find((a) => a.id === id));
   function wordDone(m) {
     wordBusy = false; updateWord();
     if (m.type === "error") { $("word-note").textContent = "워드 파일을 만들지 못했습니다: " + m.message; return; }
     const name = `뉴스클리핑_${state.wordDate.slice(2).replaceAll("-", "")}.docx`;
     save(name, new Blob([m.data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }));
-    const blank = state.articles.filter((a) => !a.press).length;
+    const blank = heads().filter((a) => !a.press).length;
     $("word-note").textContent = name + " 파일을 내려받았습니다." + (blank ? ` 목차에 매체가 비어 있는 기사가 ${blank}개 있습니다.` : "");
   }
 
@@ -419,6 +552,7 @@
   const FIELDS = ["title", "press", "place", "date"];
   function fillInfo() {
     const a = current(); if (!a) return;
+    $("info").hidden = !!a.part;  // 묶인 장은 첫 장의 목차 정보를 쓴다
     for (const f of FIELDS) if (document.activeElement !== $("f-" + f) || $("f-" + f).dataset.id !== a.id) { $("f-" + f).value = a[f]; $("f-" + f).dataset.id = a.id; }
     $("info-note").textContent = reading(a) ? "빈칸을 이미지에서 읽는 중입니다." : a.readNote || "목차에 들어갈 내용입니다. 틀린 글자는 고쳐 주세요.";
   }

@@ -162,17 +162,43 @@ def restore(image_bytes, filename: str, key: str, layout_json: str) -> None:
     _state[str(key)] = {"layout": Layout.from_json(d), "stem": stem}
 
 
-def word(articles, date: str) -> bytes:
-    """기사 정보(dict) 목록을 넣을 순서대로 받아 'Daily News Clipping' 양식 워드로. 필드는 docxout.Article."""
-    from .docxout import Article, make_clipping
+def _articles(articles) -> list:
+    from .docxout import Article
 
     if hasattr(articles, "to_py"):
         articles = articles.to_py()
-    arts = []
+    out = []
     for d in articles:
         data = d["data"]
-        arts.append(Article(**{**d, "data": bytes(data.to_py() if hasattr(data, "to_py") else data)}))
-    return make_clipping(arts, str(date))
+        out.append(Article(**{**d, "data": bytes(data.to_py() if hasattr(data, "to_py") else data)}))
+    return out
+
+
+def word(articles, date: str) -> bytes:
+    """기사 정보(dict) 목록을 넣을 순서대로 받아 'Daily News Clipping' 양식 워드로. 필드는 docxout.Article."""
+    from .docxout import make_clipping
+
+    return make_clipping(_articles(articles), str(date))
+
+
+def preview(articles, date: str) -> dict:
+    """워드에 들어갈 모습: 목차 줄과 쪽마다 놓일 그림(작게 줄인 것)·자리(mm). 배치는 워드와 같은 plan() 을 쓴다."""
+    import datetime
+
+    from .docxout import BODY_H, BODY_W, GAP, PINK, SECTION, header_text, plan, toc_lines
+
+    arts = _articles(articles)
+    pages = []
+    for p in plan(arts):
+        y, items = p.top, []
+        for it in p.items:
+            w = min(it.img.width, max(1, int(it.w * 3.4)))  # 화면에 보일 크기의 두 배쯤
+            small = it.img.resize((w, max(1, round(it.img.height * w / it.img.width))), Image.LANCZOS)
+            items.append({"img": _jpg(small, 82), "w": it.w, "h": it.h, "y": y})
+            y += it.h + GAP
+        pages.append({"no": p.no, "index": p.index, "items": items})
+    head = header_text(datetime.date.fromisoformat(str(date)))
+    return {"head": head, "section": SECTION, "pink": "#" + PINK, "toc": toc_lines(arts), "pages": pages, "body": [BODY_W, BODY_H]}
 
 
 def forget(key: str) -> None:

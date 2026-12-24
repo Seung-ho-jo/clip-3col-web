@@ -82,9 +82,9 @@ self.onmessage = async (ev) => {
       const joins = py.toPy(msg.joins);
       out = toPlain(web.rebuild(joins, key));
       joins.destroy();
-    } else if (msg.type === "word") {
+    } else if (msg.type === "word" || msg.type === "preview") {
       const arts = py.toPy(msg.articles);
-      out = toPlain(web.word(arts, msg.date));
+      out = toPlain(web[msg.type](arts, msg.date));
       arts.destroy();
     } else if (msg.type === "restore") {
       web.restore(msg.bytes, msg.name, key, msg.json);

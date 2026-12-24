@@ -9,6 +9,7 @@
 
 본문 글자 높이를 모두 TARGET_MM 로 똑같이 맞춘다. 한 쪽보다 큰 기사는 그 기사만 쪽에 맞게 줄이고 나머지는 그대로 둔다.
 길어서 넘치는 1단짜리(온라인) 기사는 빈 줄에서 잘라 다음 쪽으로 잇는다. 기사는 쪽의 위아래 가운데에 놓는다.
+쪽 배치는 plan() 이 정하고, 워드(make_clipping)와 화면 미리 보기(web.preview)가 같이 쓴다.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ EMU_PER_MM = 36000
 BODY_W, BODY_H = 186.0, 224.0  # 기사가 쓸 수 있는 자리 (띠 아래 ~ '홍 보 팀' 위, '▶' 줄 자리는 뺌)
 SIDE = 454  # 기사는 글 여백(170mm)보다 양옆으로 8mm 씩 넓게 (twip)
 TARGET_MM = 3.3  # 본문 글자 높이 (사람이 만든 클리핑 PDF 는 3.0)
+GAP = 5.0  # 묶인 이미지 사이 (mm)
+SQUEEZE = 0.85  # 묶은 기사는 이만큼까지 줄여서 한 쪽에 들어가면 줄인다
 PINK = "E21776"
 SECTION = "식품/유통업계 관련 뉴스"
 
@@ -38,6 +41,7 @@ class Article:
     press: str = ""
     place: str = ""  # '온라인뉴스' | '경제, 19면'
     date: str = ""  # '11월 5일'
+    join: bool = False  # 앞 기사에 묶인 이미지: 번호 없이 바로 아래에 이어 붙인다
     asis: bool = False  # 원본 그대로 (바깥 여백만 잘라 냄)
     cols: int = 3
 
@@ -98,13 +102,85 @@ def _heading(brk: bool = False) -> str:
     return _para(_run("▶ " + SECTION, bold=True, color=PINK), (BREAK if brk else "") + EXACT)
 
 
+def toc_lines(arts: list[Article]) -> list[str]:
+    out = []
+    for i, a in enumerate(arts):
+        if i and a.join:
+            continue
+        src = ", ".join(x for x in (a.press.strip(), a.place.strip(), a.date.strip()) if x)
+        out.append(a.title.strip() + (f" ({src})" if src else ""))
+    return out
+
+
+@dataclass
+class Placed:
+    img: Image.Image
+    fmt: str
+    w: float  # mm
+    h: float
+
+
+@dataclass
+class PagePlan:
+    no: int  # 기사 번호 (1부터)
+    index: int  # articles 에서 이 쪽 첫 그림의 자리
+    title: str
+    items: list  # [Placed] 위에서 아래로
+
+    @property
+    def height(self) -> float:
+        return sum(p.h for p in self.items) + GAP * (len(self.items) - 1)
+
+    @property
+    def top(self) -> float:
+        """첫 그림 위에 비워 둘 높이(mm): 쪽 가운데로."""
+        return max(0.0, (BODY_H - self.height) / 2)
+
+
+def plan(articles: list[Article]) -> list[PagePlan]:
+    """기사 그림들을 쪽에 나눠 놓는다. 기사마다 새 쪽, 묶인 이미지는 자리가 남으면 같은 쪽 아래에."""
+    pages: list[PagePlan] = []
+    no, i = 0, 0
+    while i < len(articles):
+        j = i + 1
+        while j < len(articles) and articles[j].join:
+            j += 1
+        no += 1
+        placed = []
+        for k in range(i, j):
+            a = articles[k]
+            im = Image.open(io.BytesIO(a.data), formats=("JPEG", "PNG", "WEBP", "GIF", "BMP"))
+            fmt = "JPEG" if im.format == "JPEG" else "PNG"
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            if a.asis:
+                im = _trim(im)
+            split = a.asis and a.cols <= 1
+            mm = min(TARGET_MM / max(1, a.char_h), BODY_W / im.width)  # 1px 이 몇 mm 인가
+            if not split:
+                mm = min(mm, BODY_H / im.height)
+            for piece in split_rows(im, int(BODY_H / mm)) if split else [im]:
+                placed.append((k, Placed(piece, fmt, piece.width * mm, piece.height * mm)))
+        gaps, total = GAP * (j - i - 1), sum(p.h for _, p in placed)
+        if len(placed) == j - i > 1 and total > BODY_H - gaps >= SQUEEZE * total:
+            f = (BODY_H - gaps) / total
+            for _, p in placed:
+                p.w, p.h = p.w * f, p.h * f
+        first = True
+        for k, p in placed:
+            if first or pages[-1].height + GAP + p.h > BODY_H + 0.01:
+                pages.append(PagePlan(no, k, articles[i].title, []))
+            pages[-1].items.append(p)
+            first = False
+        i = j
+    return pages
+
+
 def _toc(arts: list[Article]) -> str:
     out = [_para(_run("<목차>", bold=True, color=PINK), EXACT), _para(ppr=EXACT), _heading()]
     ppr = ('<w:tabs><w:tab w:val="left" w:pos="440"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="320" w:lineRule="exact"/>'
            '<w:ind w:left="440" w:hanging="440"/>')
-    for no, a in enumerate(arts, 1):
-        src = ", ".join(x for x in (a.press.strip(), a.place.strip(), a.date.strip()) if x)
-        out.append(_para(_run(f"{no}.") + "<w:r><w:tab/></w:r>" + _run(a.title.strip() + (f" ({src})" if src else "")), ppr))
+    for no, text in enumerate(toc_lines(arts), 1):
+        out.append(_para(_run(f"{no}.") + "<w:r><w:tab/></w:r>" + _run(text), ppr))
     return "".join(out)
 
 
@@ -128,8 +204,12 @@ XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
+def header_text(day: datetime.date) -> str:
+    return f"Daily News Clipping   {day.year}. {day.month}. {day.day} ({'월화수목금토일'[day.weekday()]})"
+
+
 def _header(day: datetime.date) -> str:
-    text = f"Daily News Clipping   {day.year}. {day.month}. {day.day} ({'월화수목금토일'[day.weekday()]})"
+    text = header_text(day)
     zero = '<w:spacing w:before="0" w:after="0"/>'
     return (f'{XML}<w:hdr {NS}>' + _para(_run(text, 28, True), zero + '<w:jc w:val="right"/>')
             + _para(ppr=zero + '<w:rPr><w:sz w:val="10"/></w:rPr>')
@@ -145,35 +225,24 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
     if not articles:
         raise ValueError("넣을 기사가 없습니다")
     day = datetime.date.fromisoformat(date)
-    imgs = []
-    for a in articles:
-        im = Image.open(io.BytesIO(a.data), formats=("JPEG", "PNG", "WEBP", "GIF", "BMP"))
-        fmt = "JPEG" if im.format == "JPEG" else "PNG"
-        im = ImageOps.exif_transpose(im).convert("RGB")
-        imgs.append((_trim(im) if a.asis else im, fmt))
-    can_split = [a.asis and a.cols <= 1 for a in articles]
+    body, rels, media = [_toc(articles), _heading(brk=True) + _para(ppr=EXACT)], [], []
 
-    body, rels, media = [_toc(articles)], [], []
-    for i, (a, (im, fmt), split) in enumerate(zip(articles, imgs, can_split)):
-        mm = min(TARGET_MM / max(1, a.char_h), BODY_W / im.width)  # 1px 이 몇 mm 인가
-        if not split:
-            mm = min(mm, BODY_H / im.height)
-        pieces = split_rows(im, int(BODY_H / mm)) if split else [im]
-        if i == 0:
-            body.append(_heading(brk=True) + _para(ppr=EXACT))
-        for k, piece in enumerate(pieces):
+    def gap(mm: float, brk: bool = False) -> str:  # 높이가 정해진 빈 줄
+        return _para(ppr=(BREAK if brk else "") + f'<w:spacing w:before="0" w:after="0" w:line="{max(20, int(mm * 1440 / 25.4))}" w:lineRule="exact"/>')
+
+    for i, page in enumerate(plan(articles)):
+        body.append(gap(page.top, brk=i > 0))
+        for k, p in enumerate(page.items):
+            if k:
+                body.append(gap(GAP))
             buf = io.BytesIO()
-            piece.save(buf, fmt, **({"quality": 93, "subsampling": 0} if fmt == "JPEG" else {}))
+            p.img.save(buf, p.fmt, **({"quality": 93, "subsampling": 0} if p.fmt == "JPEG" else {}))
             n = len(media) + 1
-            ext = "jpeg" if fmt == "JPEG" else "png"
+            ext = "jpeg" if p.fmt == "JPEG" else "png"
             media.append((f"word/media/image{n}.{ext}", buf.getvalue()))
             rels.append(f'<Relationship Id="img{n}" Type="{REL}/image" Target="media/image{n}.{ext}"/>')
-            cx, cy = int(piece.width * mm * EMU_PER_MM), int(piece.height * mm * EMU_PER_MM)
-            # 쪽 가운데: 남는 높이의 절반만큼 빈 줄을 먼저 놓는다 (빈 줄이 새 쪽을 연다)
-            top = max(20, int((BODY_H - piece.height * mm) / 2 * 1440 / 25.4))
-            body.append(_para(ppr=(BREAK if i or k else "") + f'<w:spacing w:before="0" w:after="0" w:line="{top}" w:lineRule="exact"/>'))
             ppr = f'<w:spacing w:before="0" w:after="0"/><w:ind w:left="-{SIDE}" w:right="-{SIDE}"/><w:jc w:val="center"/>'
-            body.append(_para(_drawing(f"img{n}", n, cx, cy, a.title or f"기사 {n}"), ppr))
+            body.append(_para(_drawing(f"img{n}", n, int(p.w * EMU_PER_MM), int(p.h * EMU_PER_MM), page.title or f"기사 {n}"), ppr))
 
     doc = (f"{XML}<w:document {NS}><w:body>{''.join(body)}<w:sectPr>"
            '<w:headerReference w:type="default" r:id="hdr"/><w:footerReference w:type="default" r:id="ftr"/>'
