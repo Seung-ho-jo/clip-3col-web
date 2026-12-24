@@ -137,12 +137,44 @@
     return { title, press, date: dateIn(body) };
   }
 
-  // rd: 파이썬 readinfo.reading 의 결과. recognize(png, psm) → tesseract data
-  async function read(rd, recognize) {
-    const out = { title: "", press: rd.logo || "", date: "", place: "" };
-    if (rd.date) { const t = (await recognize(rd.date, "6")).text; out.date = dateIn(t); out.place = placeIn(t); }
+  // 파일 이름에서: '경향신문_떡하니 장르가 된 떡볶이 맛' · '[경향신문] 제목' · '20261110_경향신문_18면_제목' · '제목 (경향신문)' …
+  const EDGE = "\\s_\\-\\[\\](){}<>【】|,·:/";
+  const GENERIC = /^(예시|스크린\s?샷|캡[처쳐]|화면|이미지|사진|무제|제목\s?없음|새\s?파일|다운로드|기사|지면|스캔|KakaoTalk|IMG|image|screenshot|capture|scan|page|download|clip)[\s\d_.()\-가-힣]{0,12}$/i;
+  function fromName(name) {
+    let t = " " + name.normalize("NFC").replace(/\.(jpe?g|png|gif|webp|bmp|tiff?|heic)$/i, "").replace(/\s*(\(\d{1,2}\)|- 복사본|_3단)\s*$/g, "") + " ";
+    const out = { title: "", press: "", date: "", place: "" };
+    const HARD = "_\\[\\](){}<>【】|,/";
+    const take = (re, fn) => { const m = t.match(re); if (m && fn(m) !== false) t = t.slice(0, m.index) + " _ " + t.slice(m.index + m[0].length); };
+    // 목차 꼴: '제목 (매체, 경제, 18면, 11월 10일)'
+    t = t.replace(/[(\[]([^()\[\]]*?)([가-힣A-Z\/]{2,12}),\s*([A-Z]?\d{1,3})면/, "[$1$3면($2)");
+    const day = (mo, d) => (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? ((out.date = `${+mo}월 ${+d}일`), true) : false);
+    take(/(?<!\d)20\d\d\s*[-._년\/]\s*(\d{1,2})\s*[-._월\/]\s*(\d{1,2})(?!\d)\s*일?(\s*\([월화수목금토일]\))?/, (m) => day(m[1], m[2]));
+    if (!out.date) take(/(?<!\d)(?:20)?\d\d([01]\d)([0-3]\d)(?!\d)/, (m) => day(m[1], m[2]));
+    if (!out.date) take(new RegExp(`(?:(?<=(?:^|[${HARD}])\\s*)(\\d{1,2})월\\s*(\\d{1,2})일(?=[${EDGE}])|(?<=[${EDGE}])(\\d{1,2})월\\s*(\\d{1,2})일(?=\\s*(?:$|[${HARD}])))`), (m) => day(m[1] || m[3], m[2] || m[4]));
+    take(new RegExp(`(?<=[${EDGE}])([A-Z]?)0*(\\d{1,3})\\s*면(\\s*\\(([가-힣A-Z,/]{2,12})\\))?(?=[${EDGE}])`), (m) => { out.place = (m[4] ? m[4] + ", " : "") + m[1] + m[2] + "면"; });
+    if (!out.place) take(new RegExp(`(?<=[${EDGE}])온라인(뉴스)?(?=\\s*[_\\-\\])|,]|\\s*$)`), () => { out.place = "온라인뉴스"; });
+    // 매체: 앞이나 끝, 또는 _ [ ] ( ) 로 떨어져 있는 이름만 (제목 속 낱말을 매체로 보지 않게)
+    const cut = (x) => x.replace(/^[\s_\-\[\](){}<>【】|,·:/]+|[\s_\-\[({<【|,·:/]+$/g, "");
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+    const known = [...NAMES, ...Object.values(PRESS).flatMap((v) => v.split(" ")).filter((w) => /^[가-힣一-龥]{2,}$/.test(w))].map(esc).join("|");
+    const press = (m) => { out.press = nameIn(m[1]) || NAMES.find((n) => squash(n) === squash(m[1])) || squash(m[1]); };
+    take(new RegExp(`[${HARD}]\\s*(${known})\\s*(?=[${HARD}]|-\\s|\\s-|\\s*$)[\\])}>】]?`), press);
+    if (!out.press) take(new RegExp(`^[\\s_\\-\\[\\](){}<>【】]*(${known})(?=[${EDGE}])[\\s\\])}>】]*`), (m) => (/^(인사이트|시장경제)$/.test(m[1]) && !/[_\-\])】]/.test(t.slice(m[0].length - 1, m[0].length + 1)) ? false : press(m)));
+    if (!out.press) take(new RegExp(`[\\s\\-(](${known})\\s*\\)?\\s*$`), press);
+    // 목록에 없는 매체라도 떨어져 있고 이름꼴이면 받는다
+    if (!out.press) take(new RegExp(`(?:^\\s*|[${HARD}]\\s*)([가-힣A-Za-z0-9]{1,8}(?:신문|일보|경제|뉴스|투데이|타임스|타임즈|저널|데일리|방송))\\s*[${HARD}]`), press);
+    const title = cut(t.replace(/([\[(,])[\s_,\])]*$/, " ").replace(/[_\s]+/g, " ").replace(/\(\s*[,\s]*\)|\[\s*\]/g, " ").replace(/\s+/g, " "));
+    if (hangul(title) >= 5 && !GENERIC.test(title)) out.title = title;
+    if (!out.title && !out.press && GENERIC.test(cut(name.normalize("NFC").replace(/\.\w+$/, "")).replace(/[\d_.\-\s]+.*$/, "") || "image")) out.date = "";  // 캡처한 날짜일 뿐
+    return out;
+  }
+
+  // rd: 파이썬 readinfo.reading 의 결과. recognize(png, psm) → tesseract data. have: 파일 이름 등으로 이미 아는 값
+  async function read(rd, recognize, have = {}) {
+    const out = { title: have.title || "", press: have.press || rd.logo || "", date: have.date || "", place: have.place || "" };
+    if (rd.date && !(out.date && out.place)) { const t = (await recognize(rd.date, "6")).text; out.date = out.date || dateIn(t); out.place = out.place || placeIn(t); }
     if (!out.press && rd.press) out.press = nameLike((await recognize(rd.press, "7")).text);
-    if (rd.title) {
+    if (rd.title && !out.title) {
       const ls = linesOf(await recognize(rd.title, "6")).filter((l) => /[가-힣A-Za-z0-9]/.test(l.text) && l.conf > 30);
       out.title = tidy(joinLines(ls.map((l) => l.text.trim()), ""));
     }
@@ -154,5 +186,5 @@
     if (hangul(out.title) < 3) out.title = "";
     return out;
   }
-  root.ReadInfo = { read, dateIn, placeIn, nameLike, nameIn, tidy, joinLines };
+  root.ReadInfo = { read, fromName, dateIn, placeIn, nameLike, nameIn, tidy, joinLines };
 })(typeof module === "undefined" ? self : module.exports);

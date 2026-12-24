@@ -213,7 +213,7 @@ textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 
           <span>또는 눌러서 고르기, 여러 장 가능 (jpg, png)</span>
           <input id="file" type="file" accept="image/*" multiple hidden>
         </label>
-        <p class="note">온라인 기사와 3단 이하 지면은 편집하지 않고 원본 그대로 넣습니다.</p>
+        <p class="note">파일 이름에 적힌 매체와 제목을 먼저 쓰고, 없으면 이미지에서 읽습니다. 온라인 기사와 3단 이하 지면은 원본 그대로 넣습니다.</p>
         <div class="status" id="status" role="status"><span class="dot"></span><span id="status-text">프로그램을 준비하는 중</span></div>
         <div class="prog" id="prog" role="progressbar" aria-label="프로그램 준비" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="prog-bar"></i></div>
         <button id="try-sample" class="linkish" type="button">예시 지면으로 해보기</button>
@@ -472,9 +472,9 @@ textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 
     if (!a) return;
     ocrRun = true;
     try {
-      const got = await ReadInfo.read(a.read, recognize);
+      const got = await ReadInfo.read(a.read, recognize, a.known);
       if (!got.place && a.cols <= 1 && !a.unsure) got.place = "온라인뉴스";
-      for (const k of ["title", "press", "place", "date"]) if (got[k] && !a.touched[k]) a[k] = got[k];  // 사람이 고친 칸은 그대로 둔다
+      for (const k of ["title", "press", "place", "date"]) if (got[k] && !a.touched[k] && !a.known[k]) a[k] = got[k];  // 사람이 고친 칸은 그대로 둔다
       a.readNote = got.title && got.press && got.date ? "" : "읽지 못한 칸은 직접 적어 주세요.";
     } catch (e) { a.readNote = "글자를 읽지 못했습니다. 직접 적어 주세요."; console.warn(e); }
     a.read = null; ocrRun = false;
@@ -503,9 +503,9 @@ textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 
   function persist(a) {
     if (!state.articles.includes(a)) return;
     const { id, file, name, status, error, joins, out, autoLayout, detect, ...rest } = a;
-    const { mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched } = rest;
+    const { mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known } = rest;
     dbRun("articles", "readwrite", (s) => s.put({ id, file, name, status: status === "run" ? "wait" : status, error, joins, out, autoLayout, detect,
-      mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched })).catch(storeFail);
+      mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known })).catch(storeFail);
   }
   function persistMeta() {
     dbRun("meta", "readwrite", (s) => s.put({ order: state.articles.map((a) => a.id), cur: state.cur }, "list")).catch(storeFail);
@@ -534,7 +534,7 @@ textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 
 
   // 기사마다 있어야 하는 값 (예전 버전에서 저장한 목록에도 채운다)
   function fresh(a) {
-    const base = { mode: a.out ? "edit" : "auto", title: a.name, press: "", place: "", date: "", read: null, readNote: "", touched: {} };
+    const base = { mode: a.out ? "edit" : "auto", title: a.name, press: "", place: "", date: "", read: null, readNote: "", touched: {}, known: {} };
     for (const k in base) if (a[k] === undefined) a[k] = base[k];
     return a;
   }
@@ -545,6 +545,9 @@ textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 
       const a = { id: "a" + Date.now().toString(36) + "-" + (++state.seq), file: f, name: f.name.replace(/\.[^.]+$/, ""), status: "wait", joins: {},
                   origUrl: URL.createObjectURL(f), out: null };
       fresh(a);
+      // 파일 이름에 적힌 매체·제목이 먼저, 없는 칸만 이미지에서 읽는다
+      a.known = ReadInfo.fromName(f.name);
+      for (const k of ["title", "press", "place", "date"]) if (a.known[k]) a[k] = a.known[k];
       state.articles.push(a);
       if (!state.cur) state.cur = a.id;
       persist(a);
@@ -722,7 +725,7 @@ textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 
   function fillInfo() {
     const a = current(); if (!a) return;
     for (const f of FIELDS) if (document.activeElement !== $("f-" + f) || $("f-" + f).dataset.id !== a.id) { $("f-" + f).value = a[f]; $("f-" + f).dataset.id = a.id; }
-    $("info-note").textContent = reading(a) ? "이미지에서 제목·매체·날짜를 읽는 중입니다." : a.readNote || "목차에 그대로 들어갑니다. 틀린 글자가 있으면 고쳐 주세요.";
+    $("info-note").textContent = reading(a) ? "빈칸을 이미지에서 읽는 중입니다." : a.readNote || "목차에 그대로 들어갑니다. 틀린 글자가 있으면 고쳐 주세요.";
   }
   for (const f of FIELDS) $("f-" + f).addEventListener("input", () => {
     const a = current(); if (!a) return;
