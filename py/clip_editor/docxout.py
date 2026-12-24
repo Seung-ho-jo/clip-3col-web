@@ -4,8 +4,8 @@
 
 양식(사용자가 준 뉴스클리핑 워드·사람이 만든 PDF 기준)
 - 모든 쪽: 오른쪽 위 'Daily News Clipping  2026. 11. 6 (금)', 분홍 띠, 아래 가운데 '홍 보 팀'
-- 첫머리에 <목차>: 구분(▶)별로 '1. 제목 (매체, 면, 날짜) 外 N건', 관련 기사는 '1-1'
-- 기사는 목차 순서대로 기사마다 새 쪽, 구분의 첫 기사 위에 '▶ … 관련 뉴스'
+- 첫머리에 <목차>: '▶ 식품/유통업계 관련 뉴스' 아래 '1. 제목 (매체, 면, 날짜)'. 번호는 1, 2, 3 … 순서대로
+- 기사는 목차 순서대로 기사마다 새 쪽, 첫 기사 위에 '▶ … 관련 뉴스'
 
 기사끼리 본문 글자 크기를 똑같이 맞춘다: 본문 글자 높이를 모두 s mm 로 놓는다.
 s 는 TARGET_MM 에서 시작해 가장 넓은·긴 기사가 한 쪽에 들어갈 만큼 줄이되 FLOOR_MM 밑으로는 내리지 않는다.
@@ -28,6 +28,7 @@ BODY_W, BODY_H = 170.0, 224.0  # 양식 여백 안쪽 (띠 아래 ~ '홍 보 팀
 TARGET_MM = 3.0  # 사람이 만든 클리핑 PDF 의 본문 글자 높이
 FLOOR_MM = 2.3
 PINK = "E21776"
+SECTION = "식품/유통업계 관련 뉴스"
 
 
 @dataclass
@@ -35,12 +36,9 @@ class Article:
     data: bytes  # 이미지 파일
     char_h: int  # 본문 글자 높이(px)
     title: str = ""
-    section: str = ""  # '크라운-해태제과 관련 뉴스'
-    no: str = ""  # '1' | '1-1' | '' (앞 기사에 이어 붙임 — 목차에 없음)
     press: str = ""
     place: str = ""  # '온라인뉴스' | '경제, 19면'
     date: str = ""  # '11월 5일'
-    extra: int = 0  # 外 N건
     asis: bool = False  # 원본 그대로 (바깥 여백만 잘라 냄)
     cols: int = 3
 
@@ -107,37 +105,17 @@ EXACT = '<w:spacing w:before="0" w:after="0" w:line="300" w:lineRule="exact"/>'
 BREAK = "<w:pageBreakBefore/>"
 
 
-def _heading(section: str, brk: bool = False) -> str:
-    return _para(_run("▶ " + section, bold=True, color=PINK), (BREAK if brk else "") + EXACT)
-
-
-def _toc_line(a: Article) -> str:
-    src = ", ".join(x for x in (a.press.strip(), a.place.strip(), a.date.strip()) if x)
-    text = a.title.strip() + (f" ({src})" if src else "") + (f" 外 {a.extra}건" if a.extra else "")
-    sub = "-" in a.no
-    left, hang = (760, 580) if sub else (400, 400)
-    ppr = (f'<w:tabs><w:tab w:val="left" w:pos="{left}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="320" w:lineRule="exact"/>'
-           f'<w:ind w:left="{left}" w:hanging="{hang}"/>')
-    tab = "<w:r><w:tab/></w:r>"
-    return _para(_run(a.no if sub else a.no + ".") + tab + _run(text), ppr)
+def _heading(brk: bool = False) -> str:
+    return _para(_run("▶ " + SECTION, bold=True, color=PINK), (BREAK if brk else "") + EXACT)
 
 
 def _toc(arts: list[Article]) -> str:
-    out = [_para(_run("<목차>", bold=True, color=PINK), EXACT), _para(ppr=EXACT)]
-    section, prev = None, None
-    rows = [a for a in arts if a.no]
-    for i, a in enumerate(rows):
-        if a.section != section:
-            if section is not None:
-                out += [_para(ppr=EXACT)] * 2
-            out.append(_heading(a.section))
-            section, prev = a.section, None
-        nxt = rows[i + 1] if i + 1 < len(rows) else None
-        has_sub = nxt is not None and nxt.section == a.section and "-" in nxt.no
-        if "-" not in a.no and prev is not None and ("-" in prev.no or has_sub):
-            out.append(_para(ppr=EXACT))  # 관련 기사 묶음은 위아래를 한 줄 띄운다
-        out.append(_toc_line(a))
-        prev = a
+    out = [_para(_run("<목차>", bold=True, color=PINK), EXACT), _para(ppr=EXACT), _heading()]
+    ppr = ('<w:tabs><w:tab w:val="left" w:pos="440"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="320" w:lineRule="exact"/>'
+           '<w:ind w:left="440" w:hanging="440"/>')
+    for no, a in enumerate(arts, 1):
+        src = ", ".join(x for x in (a.press.strip(), a.place.strip(), a.date.strip()) if x)
+        out.append(_para(_run(f"{no}.") + "<w:r><w:tab/></w:r>" + _run(a.title.strip() + (f" ({src})" if src else "")), ppr))
     return "".join(out)
 
 
@@ -188,16 +166,13 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
     s = common_size([(im.width, im.height, max(1, a.char_h), c) for a, (im, _), c in zip(articles, imgs, can_split)])
 
     body, rels, media = [_toc(articles)], [], []
-    section = None
-    for a, (im, fmt), split in zip(articles, imgs, can_split):
+    for i, (a, (im, fmt), split) in enumerate(zip(articles, imgs, can_split)):
         mm = min(s / max(1, a.char_h), BODY_W / im.width)  # 1px 이 몇 mm 인가
         if not split:
             mm = min(mm, BODY_H / im.height)
         pieces = split_rows(im, int(BODY_H / mm)) if split else [im]
-        new = bool(a.no) or section is None  # 이어 붙이는 기사는 앞 기사 바로 아래
-        if a.section != section:
-            body.append(_heading(a.section, brk=True) + _para(ppr=EXACT))
-            section, new = a.section, False
+        if i == 0:
+            body.append(_heading(brk=True) + _para(ppr=EXACT))
         for k, piece in enumerate(pieces):
             buf = io.BytesIO()
             piece.save(buf, fmt, **({"quality": 93, "subsampling": 0} if fmt == "JPEG" else {}))
@@ -206,7 +181,7 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
             media.append((f"word/media/image{n}.{ext}", buf.getvalue()))
             rels.append(f'<Relationship Id="img{n}" Type="{REL}/image" Target="media/image{n}.{ext}"/>')
             cx, cy = int(piece.width * mm * EMU_PER_MM), int(piece.height * mm * EMU_PER_MM)
-            ppr = (BREAK if new and k == 0 else "") + '<w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/>'
+            ppr = (BREAK if i and k == 0 else "") + '<w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/>'
             body.append(_para(_drawing(f"img{n}", n, cx, cy, a.title or f"기사 {n}"), ppr))
 
     doc = (f"{XML}<w:document {NS}><w:body>{''.join(body)}<w:sectPr>"

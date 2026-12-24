@@ -1,7 +1,7 @@
 // Runs the clip_editor Python package inside the browser (Pyodide), off the page's main thread.
 const PY_FILES = [
   "__init__.py", "imageops.py", "layout.py", "textflow.py", "title.py",
-  "detect.py", "compose.py", "chartclean.py", "report.py", "docxout.py", "web.py",
+  "detect.py", "compose.py", "chartclean.py", "report.py", "readinfo.py", "logos.json", "docxout.py", "web.py",
 ];
 const base = new URL("./", self.location.href).href;
 let py = null;

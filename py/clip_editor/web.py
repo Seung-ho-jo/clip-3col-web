@@ -21,6 +21,7 @@ from .compose import Options, build
 from .detect import detect, estimate_char_h
 from .imageops import Page
 from .layout import count_columns
+from .readinfo import reading
 from .report import to_markdown
 
 _state: dict = {}
@@ -118,13 +119,17 @@ def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode
             layout, preview = detect(path)
             cols = count_columns(layout)
         except Exception:  # 온라인 기사처럼 지면이 아니면 감지가 실패할 수 있다 → 원본 그대로
-            cols = 0
+            layout, cols = None, 0
         if cols <= 3:
             page = Page(path)
+            char_h = estimate_char_h(page)
             # 가로로 넓은 지면인데 본문 단을 못 찾았으면 감지가 틀렸을 수 있다
-            return {"asis": True, "cols": cols, "char_h": estimate_char_h(page), "unsure": cols <= 1 and page.w > page.h}
+            return {"asis": True, "cols": cols, "char_h": char_h, "unsure": cols <= 1 and page.w > page.h,
+                    "read": reading(page, layout, char_h, cols)}
     _state[str(key)] = {"layout": layout, "stem": stem}
-    return _run(str(key), layout, preview)
+    out = _run(str(key), layout, preview)
+    out["read"] = reading(Page(path), layout, out["char_h"], out["cols"])  # 목차용 제목·매체·날짜를 읽을 그림
+    return out
 
 
 def rebuild(joins: dict, key: str = "0") -> dict:
