@@ -265,7 +265,11 @@ def pack_columns(items: list[Item], n: int, reserve: list[int] | None = None) ->
                 if j == 0:
                     return ci == 0 or not any(texty(x) for x in rest)
                 if j == len(rest):
-                    return not later
+                    if not later:
+                        return True
+                    # 다음 단이 새 문단으로 시작하면 단 맨 아래도 문단 경계다 (donga_kfood: 사진 아래 한 줄만 떨어져 있었다)
+                    nx = next((x.para for c_ in cols[ci + 1 :] for x in c_ if texty(x)), None)
+                    return it.kind == "image" and nx is not None and nx != para_before(j)
                 pb, pa = para_before(j), para_after(j)
                 return pb is None or pa is None or pb != pa
 
@@ -565,7 +569,13 @@ def build(layout: Layout, opt: Options | None = None) -> Result:
         ink = to_ink(img, page.threshold)
         out = np.empty((img.shape[0], max(width, img.shape[1]), 3), dtype=np.uint8)
         out[:] = page.paper_rgb
+        tint = int(np.min(page.paper_rgb)) - img.min(axis=2).astype(int) > 8  # 옅은 바탕 띠 (hankyung_cake)
         rows = _runs(ink.any(axis=1), min_gap=2)
+        color = (img.max(axis=2).astype(int) - img.min(axis=2)) > 30
+        if len(rows) >= 4 and color.mean() > 0.05:  # 색 막대가 있는 도표: 줄마다 옮기면 깨진다 → 통째로 가운데 (chosun_samsung)
+            nx = (out.shape[1] - img.shape[1]) // 2
+            out[:, nx : nx + img.shape[1]] = img
+            return out
         # 줄 사이 빈 행은 위아래 줄에 나눠 붙인다
         bounds = [0] + [(rows[k][1] + rows[k + 1][0]) // 2 for k in range(len(rows) - 1)] + [img.shape[0]]
         for k in range(len(rows)):
@@ -573,6 +583,9 @@ def build(layout: Layout, opt: Options | None = None) -> Result:
             cols = np.flatnonzero(ink[y0:y1].any(axis=0))
             if cols.size == 0:
                 continue
+            band = np.flatnonzero(tint[y0:y1].sum(axis=0) >= max(10, 0.3 * (y1 - y0)))
+            if band.size > 1.3 * cols.size:
+                cols = np.union1d(cols, band)
             x0, x1 = int(cols[0]), int(cols[-1]) + 1
             nx = (out.shape[1] - (x1 - x0)) // 2
             out[y0:y1, nx : nx + x1 - x0] = img[y0:y1, x0:x1]

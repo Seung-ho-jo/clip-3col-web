@@ -2,20 +2,56 @@
   const $ = (id) => document.getElementById(id);
   const EXAMPLE = { result: "example/sample_3col.jpg", orig: "example/sample.jpg" };
   // 한 페이지에서 여러 기사를 다룬다. 기사마다 원본·편집 결과·띄어쓰기 선택을 따로 기억한다.
-  const state = { images: { ...EXAMPLE }, tab: "result", busy: false, ready: false, articles: [], cur: null, seq: 0, urls: [] };
-  const worker = new Worker("worker.js?v=" + Date.now(), { type: "module" });  // 예전 worker.js 가 캐시에 남지 않게
+  const state = { images: { ...EXAMPLE }, tab: "result", ready: false, articles: [], cur: null, seq: 0, urls: [] };
+  // 편집 프로그램(워커)을 여러 개 띄워 기사를 동시에 짠다. 하나마다 메모리를 수백 MB 쓰므로 컴퓨터 사양에 맞춰 3개까지만.
+  const stamp = Date.now();  // 예전 worker.js 가 캐시에 남지 않게
+  const cores = navigator.hardwareConcurrency || 2, memory = navigator.deviceMemory || (matchMedia("(pointer: coarse)").matches ? 2 : 8);
+  let most = Math.max(1, Math.min(3, cores - 1, memory >= 8 ? 3 : memory >= 4 ? 2 : 1));
+  const pool = [];
+  function addWorker() {
+    const p = { w: new Worker("worker.js?v=" + stamp, { type: "module" }), ready: false, jobs: 0, main: !pool.length };
+    pool.push(p);
+    p.w.onmessage = (ev) => onMessage(p, ev.data);
+    p.w.onerror = (e) => {
+      if (p.main) setStatus("프로그램을 불러오지 못했습니다: " + (e.message || "알 수 없는 오류"), "fail");
+      else retire(p);
+    };
+    p.w.postMessage({ type: "init" });
+    return p;
+  }
+  // 덧붙인 워커가 탈이 나면(메모리 부족 등) 거두고, 하던 기사는 남은 워커가 다시 한다
+  function retire(p) {
+    const i = pool.indexOf(p); if (i < 0) return;
+    pool.splice(i, 1); p.w.terminate(); most = Math.max(1, pool.length);
+    for (const a of state.articles) if (a.slot === p) { a.slot = null; if (a.status === "run") a.status = "wait"; if (a.job) { a.job = false; setStatus(`${a.name}: 메모리가 모자라 멈췄습니다. 다시 눌러 주세요.`, "fail"); } }
+    if (wordSlot === p) wordDone({ type: "error", message: "메모리가 모자랍니다. 다시 눌러 주세요." });
+    refreshBusy(); renderList(); pump();
+  }
+  const working = (a) => !!a && (a.status === "run" || !!a.job);
+  const freest = () => pool.filter((p) => p.ready).sort((x, y) => x.jobs - y.jobs)[0];
+  let wordSlot = null, idle = 0;
+  // 한동안 쓰지 않으면 덧붙인 워커를 거둬 메모리를 돌려준다 (필요하면 다시 띄운다)
+  function restLater() {
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      for (const p of pool.filter((x) => !x.main && x.ready && !x.jobs)) {
+        pool.splice(pool.indexOf(p), 1); p.w.terminate();
+        for (const a of state.articles) if (a.slot === p) a.slot = null;
+      }
+    }, 180000);
+  }
   const current = () => state.articles.find((a) => a.id === state.cur) || null;
 
   function setStatus(text, mode) {
     $("status").className = "status " + (mode || "");
     $("status-text").textContent = text;
   }
-  function setBusy(b) {
-    state.busy = b;
-    const a = current();
+  // 고른 기사를 짜는 중일 때만 그 기사의 단추를 막는다 (다른 기사는 계속 고칠 수 있다)
+  function refreshBusy() {
+    const a = current(), b = !state.ready || working(a);
     $("ed-apply").disabled = b;
     $("rebuild").disabled = b || !a || !a.out || !a.out.joins.length;
-    for (const x of document.querySelectorAll(".alist .x")) x.disabled = b && x.dataset.id === state.running;
+    for (const x of document.querySelectorAll(".alist .x")) x.disabled = working(state.articles.find((y) => y.id === x.dataset.id));
   }
   function blobUrl(bytes, type) {
     const u = URL.createObjectURL(new Blob([bytes], { type }));
@@ -60,7 +96,7 @@
         b.onclick = () => {
           a.joins[j.line] = val; persist(a);
           for (const x of seg.children) x.setAttribute("aria-pressed", String(x === b));
-          $("rebuild").disabled = state.busy;
+          refreshBusy();
         };
         seg.append(b);
       }
@@ -76,14 +112,14 @@
   function labelOf(a) {
     if (a.status === "wait") return ["대기", "ex"];
     if (a.status === "run") return ["처리 중", "run"];
-    if (a.mode === "asis") return a.unsure || a.error ? ["원본 그대로 · 확인 필요", "bad"] : ["원본 그대로" + colsText(a), "ok"];
+    if (a.mode === "asis") return a.unsure || a.error ? ["원본 그대로 · 확인 필요", "bad"] : ["원본 그대로" + (a.why ? " · " + a.why : colsText(a)), "ok"];
     return a.out && a.out.ok ? ["3단 편집", "ok"] : ["3단 편집 · 확인 필요", "bad"];
   }
   // 검증은 숫자 대신, 문제가 있을 때만 무엇을 봐야 하는지 알린다
   function warningOf(a) {
     if (!a || a.status === "wait" || a.status === "run") return "";
     if (a.error) return `3단으로 짜지 못해 원본 그대로 넣습니다. (${a.error})`;
-    if (a.mode === "asis") return a.unsure ? "본문 단을 잘 찾지 못해 원본 그대로 두었습니다. 4단 이상 지면이면 '3단으로 편집'을 눌러 보세요." : "";
+    if (a.mode === "asis") return a.unsure ? "본문 단을 잘 찾지 못해 원본 그대로 두었습니다. 3단으로 짜려면 '3단으로 편집'을 눌러 보세요." : "";
     if (a.out.ok) return "";
     const v = a.out.summary, n = [v.missing && `빠진 글자 ${v.missing}곳`, v.duplicated && `겹친 글자 ${v.duplicated}곳`].filter(Boolean).join(", ");
     return `원본과 비교해 주세요: ${n || "그림에 가려진 글자가 있을 수 있습니다"}. 틀린 곳은 '영역 고치기'에서 고칠 수 있습니다.`;
@@ -148,7 +184,7 @@
       else if (i) btn("묶기", "위 기사에 묶기", false, () => join(a.id), "tie");
       btn("▲", "위로", i === 0, () => step(a.id, -1));
       btn("▼", "아래로", state.articles.slice(i + 1).every((x) => x.part === a.id), () => step(a.id, 1));
-      btn("×", "목록에서 빼기", state.running === a.id, () => removeArticle(a.id), "x");
+      btn("×", "목록에서 빼기", working(a), () => removeArticle(a.id), "x");
       li.onclick = () => { select(a.id); pin(scrollY); };
       li.onkeydown = (e) => { if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(a.id); pin(scrollY); document.querySelector(`#alist li[data-id="${a.id}"]`).focus({ preventScroll: true }); } };
       const below = (e) => { const b = li.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
@@ -257,9 +293,9 @@
   function persist(a) {
     if (!state.articles.includes(a)) return;
     const { id, file, name, status, error, joins, out, autoLayout, detect, ...rest } = a;
-    const { mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known, part } = rest;
+    const { mode, cols, char_h, unsure, why, title, press, place, date, read, readNote, touched, known, part } = rest;
     dbRun("articles", "readwrite", (s) => s.put({ id, file, name, status: status === "run" ? "wait" : status, error, joins, out, autoLayout, detect,
-      mode, cols, char_h, unsure, title, press, place, date, read, readNote, touched, known, part })).catch(storeFail);
+      mode, cols, char_h, unsure, why, title, press, place, date, read, readNote, touched, known, part })).catch(storeFail);
   }
   function persistMeta() {
     dbRun("meta", "readwrite", (s) => s.put({ order: state.articles.map((a) => a.id), cur: state.cur }, "list")).catch(storeFail);
@@ -272,18 +308,22 @@
       if (!rows.length) return;
       const pos = (id) => { const i = meta.order.indexOf(id); return i < 0 ? 1e9 : i; };
       rows.sort((x, y) => pos(x.id) - pos(y.id));
-      for (const a of rows) { a.origUrl = URL.createObjectURL(a.file); a.thumb = a.out ? jpgUrl(a.out.result) : null; a.loaded = false; fresh(a); if (!["wait", "done"].includes(a.status)) a.status = a.out ? "done" : "wait"; }
+      for (const a of rows) { a.origUrl = URL.createObjectURL(a.file); a.thumb = a.out ? jpgUrl(a.out.result) : null; a.slot = null; a.job = false; fresh(a); if (!["wait", "done"].includes(a.status)) a.status = a.out ? "done" : "wait"; }
       state.articles = [...rows, ...state.articles]; regroup();
       if (!state.cur) state.cur = rows.some((a) => a.id === meta.cur) ? meta.cur : rows[0].id;
       renderList(); select(state.cur); pump(); readNext();
     } catch { storeFail(); }
   }
-  // 새로고침으로 되살린 기사는 다시 짜기 직전에 원본과 영역 정보를 편집 프로그램에 넘긴다
-  async function ensureLoaded(a) {
-    if (a.loaded) return;
-    const buf = new Uint8Array(await a.file.arrayBuffer());
-    worker.postMessage({ type: "restore", key: a.id, bytes: buf, name: a.file.name, json: a.out.layout_json }, [buf.buffer]);
-    a.loaded = true;
+  // 고친 내용으로 다시 짠다. 그 기사를 기억하는 워커에 보내고, 없으면(새로고침 뒤) 원본과 영역 정보부터 넘긴다
+  async function redo(a, msg, text) {
+    a.job = true; refreshBusy(); renderList(); setStatus(`${a.name}: ${text}`, "busy");
+    const buf = a.slot ? null : new Uint8Array(await a.file.arrayBuffer());
+    if (!a.slot) {
+      a.slot = freest();
+      a.slot.w.postMessage({ type: "restore", key: a.id, bytes: buf, name: a.file.name, json: a.out.layout_json }, [buf.buffer]);
+    }
+    a.slot.jobs++;
+    a.slot.w.postMessage({ ...msg, key: a.id });
   }
 
   // 기사마다 있어야 하는 값 (예전 버전에서 저장한 목록에도 채운다)
@@ -325,9 +365,8 @@
     pump();
   }
   function removeArticle(id) {
-    if (state.running === id) return;
     const i = state.articles.findIndex((a) => a.id === id);
-    if (i < 0) return;
+    if (i < 0 || working(state.articles[i])) return;
     const [a] = state.articles.splice(i, 1);
     const next = state.articles[i];
     if (next && next.part === id) {
@@ -336,7 +375,7 @@
       persist(next);
     }
     URL.revokeObjectURL(a.origUrl); if (a.thumb) URL.revokeObjectURL(a.thumb);
-    if (a.loaded) worker.postMessage({ type: "forget", key: id });
+    if (a.slot) a.slot.w.postMessage({ type: "forget", key: id });
     dbRun("articles", "readwrite", (s) => s.delete(id)).catch(storeFail);
     if (state.cur === id) state.cur = (state.articles[i] || state.articles[i - 1] || {}).id || null;
     persistMeta(); renderList(); select(state.cur);
@@ -345,24 +384,34 @@
     if (!confirm("목록의 기사와 편집 결과를 이 브라우저에서 모두 지울까요?")) return;
     for (const a of [...state.articles]) removeArticle(a.id);  // 편집 중인 기사는 남는다
   };
-  async function pump() {
-    if (state.busy || !state.ready) return;
-    const a = state.articles.find((x) => x.status === "wait");
-    if (!a) {
+  function pump() {
+    if (!state.ready) return;
+    let a;
+    for (;;) {
+      a = state.articles.find((x) => x.status === "wait");
+      const p = a && pool.find((x) => x.ready && !x.jobs);
+      if (!p) break;
+      state.queueRan = true;
+      a.status = "run"; a.slot = p; p.jobs++;
+      startOne(a, p);
+    }
+    const left = state.articles.filter((x) => x.status === "wait").length, run = state.articles.filter((x) => x.status === "run");
+    // 기다리는 기사가 있을 때만 워커를 더 띄운다
+    while (left && pool.length < most && pool.length < run.length + left) addWorker();
+    refreshBusy(); renderList(); restLater();
+    if (run.length) setStatus(`${run.length > 1 ? `${run.length}개 동시에` : run[0].name} 처리 중${left ? ` (남은 ${left}개)` : ""} · 보통 10~40초`, "busy");
+    else if (!a) {
       // 여러 개를 차례로 짠 뒤에만 '모두 짰습니다'를 띄운다 (한 기사 다시 짜기 결과 메시지는 그대로 둔다)
       if (state.queueRan) {
         state.queueRan = false;
         const done = state.articles.filter((x) => x.status === "done").length;
         if (state.articles.length > 1) setStatus(`모두 끝났습니다 (${done}/${state.articles.length}개).`, "done");
       }
-      return;
     }
-    state.queueRan = true;
-    a.status = "run"; state.running = a.id; setBusy(true); renderList();
-    const left = state.articles.filter((x) => x.status === "wait").length;
-    setStatus(`${a.name} 처리 중${left ? ` (남은 ${left}개)` : ""} · 보통 10~40초`, "busy");
+  }
+  async function startOne(a, p) {
     const buf = new Uint8Array(await a.file.arrayBuffer());
-    worker.postMessage({ type: "process", key: a.id, bytes: buf, name: a.file.name, mode: a.mode === "auto" ? "auto" : "edit" }, [buf.buffer]);
+    p.w.postMessage({ type: "process", key: a.id, bytes: buf, name: a.file.name, mode: a.mode === "auto" ? "auto" : "edit" }, [buf.buffer]);
   }
 
   // 목록 아래쪽을 눌러도 오른쪽은 기사 첫머리부터: 내려온 만큼 오른쪽을 밀어 놓고, 위로 올리면 따라 올라간다
@@ -402,7 +451,7 @@
       loadEditor(a);
     }
     renderJoins(a.mode === "edit" ? a : null);
-    setBusy(state.busy);
+    refreshBusy();
     let tab = state.tab;
     const edited = a.out && a.mode === "edit";
     if (!edited && tab !== "orig") tab = "orig";
@@ -411,32 +460,38 @@
     showTab(tab);
   }
 
-  worker.onmessage = (ev) => {
-    const m = ev.data;
+  function onMessage(p, m) {
+    const extra = !p.main;
+    if (["result", "error"].includes(m.type) && ["process", "rebuild", "relayout", "word", "preview"].includes(m.kind)) p.jobs--;
+    if (extra && m.type === "error" && (m.kind === "init" || /memory|out of bounds|fatal/i.test(m.message))) return retire(p);
+    if (extra && ["progress", "status"].includes(m.type)) return;
+    if (extra && m.type === "ready") { p.ready = true; return pump(); }
     const a = m.key ? state.articles.find((x) => x.id === m.key) : null;
     if (m.type === "progress") return setProgress(m.value);
-    if (m.kind === "word") return wordDone(m);
-    if (m.kind === "preview" && m.type !== "status") return showPreview(m);
+    if (["word", "preview"].includes(m.kind) && m.type !== "status") {
+      wordSlot = null; (m.kind === "word" ? wordDone : showPreview)(m);
+      if (state.articles.some((x) => x.status === "wait")) pump();
+      return;
+    }
     if (m.type === "status") {
-      // 첫 준비 단계(Python 내려받기 등)와 기사 편집 중 메시지만 보인다
-      const r = state.articles.find((x) => x.id === state.running);
-      if (!state.ready || r) setStatus((r ? r.name + ": " : "") + m.text, "busy");
+      if (!state.ready) setStatus(m.text, "busy");  // 첫 준비 단계(Python 내려받기 등)만 보인다
     }
     else if (m.type === "ready") {
-      state.ready = true; $("prog").hidden = true; updateWord();
+      p.ready = state.ready = true; $("prog").hidden = true; updateWord();
       setStatus("준비됐습니다. 기사 이미지를 올려 주세요.", "done");
-      setBusy(false); pump();
+      while (pool.length < most) addWorker();  // 첫 워커가 받은 파일을 다시 쓰므로 금방 뜬다
+      refreshBusy(); pump();
     } else if (m.type === "result") {
-      state.running = null; setBusy(false);
       if (a) {
+        a.job = false;
         a.status = "done"; a.error = "";
         if (m.data.asis) {  // 3단 이하 → 원본 그대로
-          Object.assign(a, { mode: "asis", cols: m.data.cols, char_h: m.data.char_h, unsure: m.data.unsure });
+          Object.assign(a, { mode: "asis", cols: m.data.cols, char_h: m.data.char_h, unsure: m.data.unsure, why: m.data.why });
           a.read = m.data.read;
           persist(a); renderList(); if (state.cur === a.id) select(a.id);
           pump(); readNext(); return;
         }
-        a.mode = "edit"; a.out = m.data; a.loaded = true; a.cols = m.data.cols; a.char_h = m.data.char_h;
+        a.mode = "edit"; a.out = m.data; a.slot = p; a.why = ""; a.cols = m.data.cols; a.char_h = m.data.char_h;
         if (m.kind === "process" && !a.wasRead) a.read = m.data.read;
         delete m.data.read;
         if (m.kind === "process") { a.autoLayout = m.data.layout_json; a.detect = m.data.detect; a.joins = {}; }
@@ -449,15 +504,15 @@
       }
       pump(); readNext();
     } else if (m.type === "error") {
-      state.running = null; setBusy(false);
       if (a) {
+        a.job = false; if (a.status === "run") a.status = "done";
         if (!a.out) { Object.assign(a, { status: "done", mode: "asis", error: m.message.trim().split("\n").pop() }); if (a.cols === undefined) a.cols = 0; persist(a); }
         renderList(); if (state.cur === a.id) select(a.id);
       }
       setStatus((a ? a.name + ": " : "") + "처리하지 못했습니다 — " + m.message, "fail");
-      pump();
+      if (state.articles.some((x) => x.status === "wait")) pump(); else refreshBusy();
     }
-  };
+  }
   function setProgress(v) {
     const p = Math.round(v * 100);
     $("prog-bar").style.width = p + "%"; $("prog").setAttribute("aria-valuenow", p);
@@ -481,7 +536,7 @@
     const list = readyList();
     if (!list.length || wordBusy) return;
     wordBusy = true; updateWord();
-    const busy = state.busy ? " (지금 처리 중인 기사가 끝나면 만듭니다)" : "";
+    const busy = pool.every((p) => p.jobs || !p.ready) ? " (지금 처리 중인 기사가 끝나면 만듭니다)" : "";
     $("word-note").textContent = (type === "word" ? "워드 파일을 만드는 중" : "미리 보기를 만드는 중") + busy;
     // 제목·매체를 아직 읽는 중이면 끝날 때까지 기다린다 (안 기다리면 목차에 빈칸으로 들어간다)
     for (let i = 0; i < 600 && list.some((a) => a.read && !a.part); i++) {
@@ -496,7 +551,8 @@
     const t = new Date();  // 저장하는 당일. 다른 날짜가 필요하면 워드에서 고친다
     state.wordDate = [t.getFullYear(), String(t.getMonth() + 1).padStart(2, "0"), String(t.getDate()).padStart(2, "0")].join("-");
     state.sent = list.map((a) => a.id);
-    worker.postMessage({ type, articles, date: state.wordDate });
+    wordSlot = freest(); wordSlot.jobs++;
+    wordSlot.w.postMessage({ type, articles, date: state.wordDate });
   }
   $("save-word").onclick = () => sendWord("word");
   $("pv-save").onclick = () => { $("pv").close(); sendWord("word"); };
@@ -583,8 +639,7 @@
     persist(a); renderList(); select(a.id); pump();
   };
 
-  worker.onerror = (e) => { setStatus("프로그램을 불러오지 못했습니다: " + (e.message || "알 수 없는 오류"), "fail"); };
-  worker.postMessage({ type: "init" });
+  addWorker();
   restoreList();
 
   const drop = $("drop"), input = $("file");
@@ -593,13 +648,10 @@
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (!dragId) addFiles(e.dataTransfer.files || []); });
-  $("rebuild").onclick = async () => {
+  $("rebuild").onclick = () => {
     const a = current();
-    if (state.busy || !a || !a.out) return;
-    setBusy(true);
-    setStatus(`${a.name}: 바꾼 띄어쓰기로 다시 짜는 중`, "busy");
-    await ensureLoaded(a);
-    worker.postMessage({ type: "rebuild", key: a.id, joins: { ...a.joins } });
+    if (!state.ready || !a || !a.out || working(a)) return;
+    redo(a, { type: "rebuild", joins: { ...a.joins } }, "바꾼 띄어쓰기로 다시 짜는 중");
   };
 
   // ── 영역 고치기 ─────────────────────────────────────────────
@@ -759,14 +811,10 @@
     e.preventDefault(); $("ed-del").onclick();
   });
   $("ed-reset").onclick = () => { if (ed.auto) { ed.boxes = layoutToBoxes(ed.auto); ed.sel = -1; draw(); } };
-  $("ed-apply").onclick = async () => {
+  $("ed-apply").onclick = () => {
     const a = current();
-    if (state.busy || !ed.base || !a) return;
-    setBusy(true);
-    setStatus(`${a.name}: 고친 영역으로 다시 짜는 중`, "busy");
-    const json = JSON.stringify(boxesToLayout());  // 기다리는 사이 다른 기사를 골라도 이 기사의 상자를 쓴다
-    await ensureLoaded(a);
-    worker.postMessage({ type: "relayout", key: a.id, json });
+    if (!state.ready || !ed.base || !a || working(a)) return;
+    redo(a, { type: "relayout", json: JSON.stringify(boxesToLayout()) }, "고친 영역으로 다시 짜는 중");
   };
   function loadEditor(a) {
     const L = JSON.parse(a.out.layout_json);

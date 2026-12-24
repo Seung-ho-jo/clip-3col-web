@@ -114,8 +114,18 @@ def _wide(page: Page, layout) -> bool:
     return bool(ws) and page.w > 3.8 * 1.06 * ws[len(ws) // 2]
 
 
+MIN_LINES = 24  # 본문이 이보다 짧은 두 단 기사는 세 단으로 나누면 한 단에 몇 줄뿐이라 원본이 낫다
+
+
+def _why_asis(page: Page, layout, cols: int) -> str:
+    """2~3단 지면을 다시 짤 필요가 없는 까닭. 짜는 게 나으면 ''."""
+    if cols >= 3 and not _wide(page, layout):
+        return "이미 3단"
+    return ""
+
+
 def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode: str = "edit") -> dict:
-    """mode "auto": 본문이 3단 이하면 편집하지 않고 원본 그대로 쓴다고 알린다 (asis). "edit": 무조건 3단으로 짠다."""
+    """mode "auto": 다시 짤 필요가 없는 기사(이미 3단·짧은 기사·온라인)는 원본 그대로 쓴다고 알린다 (asis). "edit": 무조건 3단으로 짠다."""
     stem = os.path.splitext(os.path.basename(str(filename)))[0] or "page"
     from .photobg import detect_any
 
@@ -128,21 +138,24 @@ def process(image_bytes: bytes, filename: str = "page.jpg", key: str = "0", mode
             cols = count_columns(layout)
         except Exception:  # 온라인 기사처럼 지면이 아니면 감지가 실패할 수 있다 → 원본 그대로
             layout, cols = None, 0
-        # 본문은 2~3단이어도 도표·사진까지 치면 네 단 넘게 넓은 지면은 원본 그대로 넣으면 글자가 작아진다 → 3단으로 짠다
-        if 2 <= cols <= 3 and _wide(Page(layout.image), layout):
+        # 두 단짜리와, 본문은 3단이어도 도표·사진까지 치면 네 단 넘게 넓은 지면은 3단으로 짠다
+        why = _why_asis(Page(layout.image), layout, cols) if 2 <= cols <= 3 else ""
+        if 2 <= cols <= 3 and not why:
             _state[str(key)] = {"layout": layout, "stem": stem}
             try:
                 out = _run(str(key), layout, preview)
             except Exception:
                 out = {"ok": False}
-            if out["ok"]:
+            if out["ok"] and out["summary"]["lines"] < MIN_LINES and not _wide(Page(layout.image), layout):
+                why = "짧은 기사"
+            elif out["ok"]:
                 out["read"] = reading(Page(layout.image), layout, out["char_h"], max(4, cols))
                 return out
         if cols <= 3:
             page = Page(layout.image if layout else path)
             char_h = estimate_char_h(page)
             # 가로로 넓은 지면인데 본문 단을 못 찾았으면 감지가 틀렸을 수 있다
-            return {"asis": True, "cols": cols, "char_h": char_h, "unsure": cols <= 1 and page.w > page.h,
+            return {"asis": True, "cols": cols, "char_h": char_h, "unsure": cols <= 1 and page.w > page.h, "why": why if cols > 1 else "",
                     "read": reading(page, layout, char_h, cols)}
     _state[str(key)] = {"layout": layout, "stem": stem}
     out = _run(str(key), layout, preview)

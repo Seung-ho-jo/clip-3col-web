@@ -393,6 +393,25 @@ def split_photo_graphic(gray: np.ndarray, ink: np.ndarray, r: Rect, ch: int) -> 
     return r.x0 + bx
 
 
+def _grow_tint(page: Page, flow: list[FlowItem]) -> None:
+    """옅은 바탕 띠(뉴스 카페 ▷ 꼴)가 글자 폭에서 잘리지 않게, 바탕색이 이어지는 끝까지 부제 상자를 넓힌다."""
+    paper = int(np.median(page.gray))
+    tint = paper - page.gray.astype(int) > 8
+    for f in flow:
+        if f.type != "block":
+            continue
+        r = f.rect
+        x0, x1 = r.x0, r.x1
+        busy = lambda x: any(o is not f and o.rect.x0 <= x < o.rect.x1 and o.rect.overlaps_y(r) > 0 for o in flow)  # noqa: E731
+        edge = lambda x: tint[r.y0 : r.y1, x].sum() >= max(10, 0.12 * r.h)  # noqa: E731
+        while x1 < page.w and edge(x1) and not busy(x1):
+            x1 += 1
+        while x0 > 0 and edge(x0 - 1) and not busy(x0 - 1):
+            x0 -= 1
+        if x1 - x0 > r.w + 6:
+            f.rect = Rect(x0, r.y0, x1, r.y1)
+
+
 def detect(path: str) -> tuple[Layout, Image.Image]:
     page = Page(path)
     ch = estimate_char_h(page)
@@ -894,6 +913,7 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
             f.rect = page.clip(Rect(r.x0 - 3, r.y0 - 3, r.x1 + 3, r.y1 + 3))
 
     grow = lambda r: page.clip(Rect(r.x0 - ch // 3, r.y0 - ch // 4, r.x1 + ch // 3, r.y1 + ch // 4)) if r else r  # noqa: E731
+    _grow_tint(page, flow)
     layout = Layout(image=path, header=grow(header), footer=grow(footer), title=title, flow=flow)
     return layout, preview(page, layout)
 
