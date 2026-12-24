@@ -1,4 +1,6 @@
 // Runs the clip_editor Python package inside the browser (Pyodide), off the page's main thread.
+import { loadPyodide } from "./pyodide/pyodide.mjs";
+
 const PY_FILES = [
   "__init__.py", "imageops.py", "layout.py", "textflow.py", "title.py",
   "detect.py", "compose.py", "chartclean.py", "report.py", "readinfo.py", "logos.json", "docxout.py", "web.py",
@@ -23,7 +25,7 @@ function collectBuffers(obj, list = []) {
 }
 
 // 처음 준비 진행률: pyodide/ 폴더 파일을 받은 만큼 센다 (압축 푼 크기 기준. 라이브러리를 바꾸면 합계도 고친다)
-const TOTAL = 29320000;
+const TOTAL = 26940000;
 let got = 0, lastPct = -1;
 function progress(v) {
   const pct = Math.floor(v * 100);
@@ -41,7 +43,6 @@ self.fetch = async (input, opt) => {
 
 async function init() {
   status("Python 실행기를 내려받는 중 (처음 한 번, 약 30MB)", 1);
-  importScripts(base + "pyodide/pyodide.js");
   py = await loadPyodide({ indexURL: base + "pyodide/" });
   status("이미지 처리 도구를 불러오는 중", 2);
   await py.loadPackage(["numpy", "opencv-python", "pillow"]);

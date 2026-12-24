@@ -3,7 +3,7 @@
   const EXAMPLE = { result: "example/sample_3col.jpg", orig: "example/sample.jpg" };
   // 한 페이지에서 여러 기사를 다룬다. 기사마다 원본·편집 결과·띄어쓰기 선택을 따로 기억한다.
   const state = { images: { ...EXAMPLE }, tab: "result", busy: false, ready: false, articles: [], cur: null, seq: 0, urls: [] };
-  const worker = new Worker("worker.js?v=" + Date.now());  // 예전 worker.js 가 캐시에 남지 않게
+  const worker = new Worker("worker.js?v=" + Date.now(), { type: "module" });  // 예전 worker.js 가 캐시에 남지 않게
   const current = () => state.articles.find((a) => a.id === state.cur) || null;
 
   function setStatus(text, mode) {
