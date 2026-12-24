@@ -84,6 +84,15 @@ def header_parts(page: Page, layout: Layout) -> tuple[tuple | None, tuple | None
         return None, None
     left = boxes[0] if boxes[0][0] < 0.35 * page.w else None
     right = boxes[-1] if boxes[-1] is not left else None
+    if left and right is None:  # 좁은 지면: 로고 아래에 날짜·제목이 이어져 한 덩어리로 잡힌다 → 맨 윗줄만 로고
+        x0, y0, x1, y1 = left
+        sub = d[y0 - h.y0 : y1 - h.y0, x0 - h.x0 : x1 - h.x0]
+        rows = np.flatnonzero(sub.any(1))
+        cuts = np.flatnonzero(np.diff(rows) > 1)
+        if len(cuts):
+            r = np.split(rows, cuts + 1)[0]
+            c = np.flatnonzero(sub[r[0] : r[-1] + 1].any(0))
+            left = (x0 + int(c[0]), y0 + int(r[0]), x0 + int(c[-1]) + 1, y0 + int(r[-1]) + 1)
     return left, right
 
 

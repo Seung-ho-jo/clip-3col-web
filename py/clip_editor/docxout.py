@@ -4,7 +4,7 @@
 
 양식(사용자가 준 뉴스클리핑 워드·사람이 만든 PDF 기준)
 - 모든 쪽: 오른쪽 위 'Daily News Clipping  2026. 11. 6 (금)', 분홍 띠, 아래 가운데 '홍 보 팀'
-- 첫머리에 <목차>: '▶ 식품/유통업계 관련 뉴스' 아래 '1. 제목 (매체, 면, 날짜)'. 번호는 1, 2, 3 … 순서대로
+- 첫머리에 <목차>: '▶ 식품/유통업계 관련 뉴스' 아래 '1. 제목 (매체, 지면 구분, 쪽)'. 당일 기사가 아니면 날짜도. 번호는 1, 2, 3 … 순서대로
 - 기사는 목차 순서대로 기사마다 새 쪽, 첫 기사 위에 '▶ … 관련 뉴스'
 
 본문 글자 높이를 모두 TARGET_MM 로 똑같이 맞춘다. 한 쪽보다 큰 기사는 그 기사만 쪽에 맞게 줄이고 나머지는 그대로 둔다.
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 import io
+import re
 import zipfile
 from dataclasses import dataclass
 from xml.sax.saxutils import escape as _escape
@@ -102,12 +103,18 @@ def _heading(brk: bool = False) -> str:
     return _para(_run("▶ " + SECTION, bold=True, color=PINK), (BREAK if brk else "") + EXACT)
 
 
-def toc_lines(arts: list[Article]) -> list[str]:
+def _same_day(text: str, day: datetime.date) -> bool:
+    m = re.search(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일", text)
+    return bool(m) and (int(m[1]), int(m[2])) == (day.month, day.day)
+
+
+def toc_lines(arts: list[Article], day: datetime.date) -> list[str]:
+    """'제목 (매체, 경제, 19면)'. 날짜는 클리핑 날짜(day)와 다른 기사에만 붙인다."""
     out = []
     for i, a in enumerate(arts):
         if i and a.join:
             continue
-        src = ", ".join(x for x in (a.press.strip(), a.place.strip(), a.date.strip()) if x)
+        src = ", ".join(x for x in (a.press.strip(), a.place.strip(), "" if _same_day(a.date, day) else a.date.strip()) if x)
         out.append(a.title.strip() + (f" ({src})" if src else ""))
     return out
 
@@ -175,11 +182,11 @@ def plan(articles: list[Article]) -> list[PagePlan]:
     return pages
 
 
-def _toc(arts: list[Article]) -> str:
+def _toc(arts: list[Article], day: datetime.date) -> str:
     out = [_para(_run("<목차>", bold=True, color=PINK), EXACT), _para(ppr=EXACT), _heading()]
     ppr = ('<w:tabs><w:tab w:val="left" w:pos="440"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="320" w:lineRule="exact"/>'
            '<w:ind w:left="440" w:hanging="440"/>')
-    for no, text in enumerate(toc_lines(arts), 1):
+    for no, text in enumerate(toc_lines(arts, day), 1):
         out.append(_para(_run(f"{no}.") + "<w:r><w:tab/></w:r>" + _run(text), ppr))
     return "".join(out)
 
@@ -225,7 +232,7 @@ def make_clipping(articles: list[Article], date: str) -> bytes:
     if not articles:
         raise ValueError("넣을 기사가 없습니다")
     day = datetime.date.fromisoformat(date)
-    body, rels, media = [_toc(articles), _heading(brk=True) + _para(ppr=EXACT)], [], []
+    body, rels, media = [_toc(articles, day), _heading(brk=True) + _para(ppr=EXACT)], [], []
 
     def gap(mm: float, brk: bool = False) -> str:  # 높이가 정해진 빈 줄
         return _para(ppr=(BREAK if brk else "") + f'<w:spacing w:before="0" w:after="0" w:line="{max(20, int(mm * 1440 / 25.4))}" w:lineRule="exact"/>')

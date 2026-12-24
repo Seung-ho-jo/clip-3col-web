@@ -197,8 +197,8 @@ def preview(articles, date: str) -> dict:
             items.append({"img": _jpg(small, 82), "w": it.w, "h": it.h, "y": y})
             y += it.h + GAP
         pages.append({"no": p.no, "index": p.index, "items": items})
-    head = header_text(datetime.date.fromisoformat(str(date)))
-    return {"head": head, "section": SECTION, "pink": "#" + PINK, "toc": toc_lines(arts), "pages": pages, "body": [BODY_W, BODY_H]}
+    day = datetime.date.fromisoformat(str(date))
+    return {"head": header_text(day), "section": SECTION, "pink": "#" + PINK, "toc": toc_lines(arts, day), "pages": pages, "body": [BODY_W, BODY_H]}
 
 
 def forget(key: str) -> None:

@@ -134,7 +134,10 @@
     const by = body.match(/[(\[]\s*[가-힣]{2,4}\s*=\s*([^)\]\s]{2,8})/) || body.match(/([가-힣A-Za-z0-9]{2,8})\s+[가-힣]{2,4}\s*기자/) || body.match(/\[\s*([가-힣A-Za-z0-9]{3,9})\s*[=ㅣ|\/ ]\s*[가-힣]{2,4}\s*기자/);
     if (!press && by) press = nameLike(by[1]);
     if (!press) for (const l of lines) if (!press && /https?:|www\.|\.co\b|\.com|\.kr|ⓒ|©|무단/.test(l.text) && !/사진|이미지/.test(l.text)) press = nameIn(l.text);
-    return { title, press, date: dateIn(body) };
+    // 좁은 지면의 '10 (사회)' · 'B02면 (종합)' 줄 — 제목 위쪽에서만
+    let place = "";
+    for (const l of head) if (!place && /(^|\s)[A-Z]?\d{1,3}\s*(면|\(\s*[가-힣A-Z][^()]*\))\s*$|\d\s*면\s*\(/.test(l.text) && hangul(l.text) < 16) place = placeIn(l.text);
+    return { title, press, place, date: dateIn(body) };
   }
 
   // 파일 이름에서: '경향신문_떡하니 장르가 된 떡볶이 맛' · '[경향신문] 제목' · '20261110_경향신문_18면_제목' · '제목 (경향신문)' …
@@ -178,7 +181,7 @@
       const ls = linesOf(await recognize(rd.title, "6")).filter((l) => /[가-힣A-Za-z0-9]/.test(l.text) && l.conf > 30);
       out.title = tidy(joinLines(ls.map((l) => l.text.trim()), ""));
     }
-    if (rd.page && (!out.title || !out.press || !out.date)) {
+    if (rd.page && (!out.title || !out.press || !out.date || !out.place)) {
       const d = await recognize(rd.page, "3"), ls = linesOf(d);
       const p = fromPage(ls, rd.page_h, rd.char_h * rd.page_scale);
       for (const k in p) if (!out[k]) out[k] = p[k];

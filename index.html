@@ -222,6 +222,29 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
 .pv-sec { left: 9.5%; font-size: 1.7cqw; font-weight: 700; } .pv-toc { left: 9.5%; right: 9.5%; top: 13.2%; font-size: 1.7cqw; line-height: 1.6; }
 .pv-toc .bad { background: #fff1b8; }
 @media (max-width: 640px) { #pv-pages { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; } }
+/* 왼쪽 글씨를 더 작게: 기사 목록이 최대한 많이 */
+.rail { padding: 10px 12px; gap: 8px; } .rail .panel { gap: 4px; }
+.brand { grid-template-columns: 24px 1fr; gap: 0 8px; } .brand .logo { grid-row: auto; width: 24px; height: 24px; border-radius: 7px; font-size: 0.8rem; }
+.brand h1 { font-size: 0.9rem; } .brand p { grid-column: 1 / -1; font-size: 0.68rem; }
+.rail .drop { padding: 6px 10px; border-radius: 9px; } .rail .drop strong { font-size: 0.8rem; } .rail .drop span { font-size: 0.7rem; }
+.rail .status { font-size: 0.72rem; gap: 7px; } .rail .status .dot { width: 6px; height: 6px; margin-top: 6px; } .prog { height: 5px; }
+.rail .panel h2 { font-size: 0.78rem; } .rail .note, .rail .empty { font-size: 0.7rem; }
+.list-head { justify-content: flex-start; } .list-head .count { font-size: 0.7rem; } .list-head .linkish { margin-left: auto; font-size: 0.7rem; }
+.alist { gap: 0; } .alist .grp { font-size: 0.7rem; padding: 0 4px 2px; }
+.alist li { grid-template-columns: 17px 19px minmax(0,1fr) auto; gap: 6px; padding: 1px 4px; border-radius: 6px; }
+.alist li img { width: 19px; height: 24px; border-radius: 2px; } .alist .no { font-size: 0.7rem; }
+.alist .nm { font-size: 0.76rem; line-height: 1.3; } .alist .src, .alist .st { font-size: 0.65rem; line-height: 1.25; }
+.alist .ops button { font-size: 0.68rem; padding: 3px 4px; } .alist .ops .x { font-size: 0.85rem; } .alist .ops .tie { font-size: 0.66rem; }
+.alist li.part { padding-left: 14px; } .alist li.info { padding: 2px 4px 6px 27px; gap: 3px; }
+.info label { font-size: 0.66rem; line-height: 1.35; } .info input[type=text], .info textarea { font-size: 0.75rem; padding: 2px 7px; border-radius: 6px; }
+.info .note:empty { display: none; }
+#p-word button { font-size: 0.78rem; padding: 6px 10px; border-radius: 8px; }
+/* 마우스를 쓰는 화면에서는 고르거나 올려놓은 줄에만 단추를 보여 제목 자리를 넓힌다 */
+@media (hover: hover) and (min-width: 861px) { .alist li:not(:hover):not(:focus-within):not([aria-current="true"]) .ops { display: none; } }
+@media (max-width: 860px) {
+  .alist li { padding: 4px; } .alist .nm { font-size: 0.84rem; } .alist .src, .alist .st { font-size: 0.72rem; } .alist .ops button { padding: 9px 7px; font-size: 0.76rem; }
+  .info input[type=text], .info textarea { font-size: 16px; padding: 5px 8px; }
+}
 </style>
 </head>
 <body>
@@ -244,16 +267,15 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
       </section>
 
       <section class="panel" id="p-list" aria-labelledby="h-list">
-        <div class="list-head"><h2 id="h-list">기사 목록</h2><span class="count" id="count">0개</span></div>
+        <div class="list-head"><h2 id="h-list">기사 목록</h2><span class="count" id="count">0개</span><button id="clear-all" class="linkish" type="button" hidden>목록 비우기</button></div>
         <p class="empty" id="list-empty">올린 기사가 여기에 쌓입니다. 누르면 오른쪽 편집칸이 그 기사로 바뀝니다.</p>
         <ul class="alist" id="alist"></ul>
-        <p class="note" id="list-note" hidden>끌거나 ▲▼로 순서를 정하세요. 새로고침해도 목록이 남습니다.</p>
-        <button id="clear-all" class="linkish" type="button" hidden>목록 비우기</button>
+        <p class="note" id="list-note" hidden></p>
       </section>
 
       <!-- 고른 기사 바로 아래에 펼쳐지는 목차 정보 (renderList 가 목록 안에 둔다) -->
       <ul hidden id="info-home"><li class="info" id="info">
-        <label>제목<textarea id="f-title" rows="2" autocomplete="off"></textarea></label>
+        <label>제목<textarea id="f-title" rows="2" title="목차에 들어갈 제목" autocomplete="off"></textarea></label>
         <div class="three">
           <label>매체<input type="text" id="f-press" autocomplete="off"></label>
           <label>면<input type="text" id="f-place" placeholder="경제, 19면" autocomplete="off"></label>

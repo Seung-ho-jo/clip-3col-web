@@ -121,7 +121,7 @@
     const nh = heads().length; $("count").textContent = nh + "개" + (n > nh ? ` (이미지 ${n}장)` : "");
     let num = 0;
     $("list-empty").hidden = n > 0;
-    $("list-note").hidden = $("clear-all").hidden = !n;
+    $("clear-all").hidden = !n;
     updateWord();
     if (n) { const g = document.createElement("li"); g.className = "grp"; g.textContent = "▶ " + SECTION; put(g); }
     state.articles.forEach((a, i) => {
@@ -202,7 +202,9 @@
     for (const a of A) if (headOf(a) === me.id) persist(a);
     persistMeta(); renderList(); fillInfo();
   }
-  const sourceOf = (a) => [a.press, a.place, a.date].filter(Boolean).join(", ") || (reading(a) ? "제목·매체 읽는 중" : "매체·날짜 없음");
+  const isToday = (d) => { const m = d.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/), t = new Date(); return !!m && +m[1] === t.getMonth() + 1 && +m[2] === t.getDate(); };
+  // 목차에 들어가는 꼴 그대로: 날짜는 오늘 기사가 아닐 때만
+  const sourceOf = (a) => [a.press, a.place, isToday(a.date) ? "" : a.date].filter(Boolean).join(", ") || (reading(a) ? "제목·매체 읽는 중" : "매체·날짜 없음");
 
   // ── 제목·매체·날짜 읽기 (tesseract, 이 브라우저 안에서) ─────────────
   const reading = (a) => a.status !== "done" || !!a.read;
@@ -250,7 +252,7 @@
       t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error);
     });
   }
-  const storeFail = () => { $("list-note").textContent = "브라우저에 저장하지 못했습니다. 새로고침하면 목록이 사라지니 먼저 파일로 저장해 두세요."; };
+  const storeFail = () => { $("list-note").hidden = false; $("list-note").textContent = "브라우저에 저장하지 못했습니다. 새로고침하면 목록이 사라지니 먼저 파일로 저장해 두세요."; };
   function persist(a) {
     if (!state.articles.includes(a)) return;
     const { id, file, name, status, error, joins, out, autoLayout, detect, ...rest } = a;
@@ -480,6 +482,11 @@
     wordBusy = true; updateWord();
     const busy = state.busy ? " (지금 처리 중인 기사가 끝나면 만듭니다)" : "";
     $("word-note").textContent = (type === "word" ? "워드 파일을 만드는 중" : "미리 보기를 만드는 중") + busy;
+    // 제목·매체를 아직 읽는 중이면 끝날 때까지 기다린다 (안 기다리면 목차에 빈칸으로 들어간다)
+    for (let i = 0; i < 600 && list.some((a) => a.read && !a.part); i++) {
+      $("word-note").textContent = "제목·매체를 마저 읽고 있습니다. 끝나면 바로 만듭니다.";
+      readNext(); await new Promise((ok) => setTimeout(ok, 200));
+    }
     const articles = await Promise.all(list.map(async (a) => ({
       data: a.mode === "edit" ? a.out.result_png : new Uint8Array(await a.file.arrayBuffer()),
       char_h: a.mode === "edit" ? a.out.char_h : a.char_h || 20, asis: a.mode !== "edit", cols: a.mode === "edit" ? 3 : a.cols || 0,
@@ -554,7 +561,7 @@
     const a = current(); if (!a) return;
     $("info").hidden = !!a.part;  // 묶인 장은 첫 장의 목차 정보를 쓴다
     for (const f of FIELDS) if (document.activeElement !== $("f-" + f) || $("f-" + f).dataset.id !== a.id) { $("f-" + f).value = a[f]; $("f-" + f).dataset.id = a.id; }
-    $("info-note").textContent = reading(a) ? "빈칸을 이미지에서 읽는 중입니다." : a.readNote || "목차에 들어갈 내용입니다. 틀린 글자는 고쳐 주세요.";
+    $("info-note").textContent = reading(a) ? "빈칸을 이미지에서 읽는 중입니다." : a.readNote || "";
   }
   for (const f of FIELDS) $("f-" + f).addEventListener("input", () => {
     const a = current(); if (!a) return;
