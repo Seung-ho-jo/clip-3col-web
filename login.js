@@ -3,10 +3,10 @@
 (() => {
   const SALT = "466d4a80f73f0e69c78cf64889628aef", ROUNDS = 1000000;
   const ALLOWED = [
-    "8d1337066f7384b50a3d9c57798cc82b95bb40de7e032bac804f4f06ad5f8b9f",
+    "dfa73c8b5bb44a1c7f27463a505b801bbcb32d8002650f1f4f502e85b59f38a5",
     "1c427d9931cd0dd795233120ef75dcf004ece74d7d8e415f44eb98107753bc62",
     "ccf13cddcc8654aefcb2688c12b860e40682e66db48294a1be1328e9fea52a16",
-    "c21ebf7be1647b95b407ed58ad81a3402867048cf1f909abe8e49d11552b1cc5",
+    "2d27ef84ddca1846f1097d33ce01e9ea124bb4b62da8f6ce9e677c6b77d99393",
     "6990cddad967ef715c0ccbfdd05c130fd25d534f08be49c296dcd2f8577f8842",
   ];
   const KEY = "clip-login", $ = (id) => document.getElementById(id);
