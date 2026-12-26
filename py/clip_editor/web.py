@@ -78,7 +78,6 @@ def _run(key: str, layout, preview: Image.Image | None) -> dict:
     out = {
         "result": _jpg(res.image, 95),
         "result_png": _png(res.image),  # 화질 손실 없는 저장용
-        "annotated": _jpg(res.annotated, 85),
         "report_md": md,
         "report_json": json.dumps(rep, ensure_ascii=False, indent=2),
         "layout_json": json.dumps(layout.to_json(), ensure_ascii=False, indent=2),
@@ -95,8 +94,6 @@ def _run(key: str, layout, preview: Image.Image | None) -> dict:
             "duplicated": len(rep["verification"]["duplicated"]),
         },
     }
-    if preview is not None:
-        out["detect"] = _jpg(preview, 85)
     return out
 
 

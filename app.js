@@ -1,8 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const EXAMPLE = { result: "example/sample_3col.jpg", orig: "example/sample.jpg" };
   // 한 페이지에서 여러 기사를 다룬다. 기사마다 원본·편집 결과·띄어쓰기 선택을 따로 기억한다.
-  const state = { images: { ...EXAMPLE }, tab: "result", ready: false, articles: [], cur: null, seq: 0, urls: [] };
+  const state = { images: {}, tab: "result", ready: false, articles: [], cur: null, seq: 0, urls: [] };
   // 편집 프로그램(워커)을 여러 개 띄워 기사를 동시에 짠다. 하나마다 메모리를 수백 MB 쓰므로 컴퓨터 사양에 맞춰 3개까지만.
   const stamp = Date.now();  // 예전 worker.js 가 캐시에 남지 않게
   const cores = navigator.hardwareConcurrency || 2, memory = navigator.deviceMemory || (matchMedia("(pointer: coarse)").matches ? 2 : 8);
@@ -60,7 +59,7 @@
   }
   function showTab(name) {
     state.tab = name;
-    for (const [id, key] of [["t-result", "result"], ["t-annot", "annotated"], ["t-detect", "detect"], ["t-orig", "orig"]]) {
+    for (const [id, key] of [["t-result", "result"], ["t-orig", "orig"]]) {
       $(id).setAttribute("aria-selected", String(key === name));
       $(id).disabled = !state.images[key];
     }
@@ -68,12 +67,13 @@
     $("t-edit").setAttribute("aria-selected", String(name === "edit"));
     $("t-edit").disabled = !(a && a.out && a.mode === "edit");
     $("editor").hidden = name !== "edit";
-    $("view").hidden = name === "edit";
-    if (name !== "edit") $("view").src = state.images[name] || state.images.result || state.images.orig;
+    const src = state.images[name] || state.images.result || state.images.orig;
+    $("view").hidden = name === "edit" || !src;
+    if (name !== "edit" && src) $("view").src = src; else $("view").removeAttribute("src");
+    // 고른 기사가 없으면 안내만 보인다
+    $("blank").hidden = !!a; $("tabs").hidden = !a;
   }
   $("t-result").onclick = () => showTab("result");
-  $("t-annot").onclick = () => showTab("annotated");
-  $("t-detect").onclick = () => showTab("detect");
   $("t-orig").onclick = () => showTab("orig");
   $("t-edit").onclick = () => showTab("edit");
   showTab("result");
@@ -82,7 +82,8 @@
     const box = $("joins");
     box.replaceChildren();
     const joins = a && a.out ? a.out.joins : [];
-    $("join-panel").hidden = !joins.length;
+    $("join-panel").hidden = !joins.length; $("join-count").textContent = joins.length + "곳";
+    if (state.joinsOf !== (a && a.id)) { state.joinsOf = a && a.id; $("join-panel").open = false; }  // 기사를 바꾸면 다시 접는다
     for (const j of joins) {
       if (!(j.line in a.joins)) a.joins[j.line] = j.space;
       const row = document.createElement("div");
@@ -292,9 +293,9 @@
   const storeFail = () => { $("list-note").hidden = false; $("list-note").textContent = "브라우저에 저장하지 못했습니다. 새로고침하면 목록이 사라지니 먼저 파일로 저장해 두세요."; };
   function persist(a) {
     if (!state.articles.includes(a)) return;
-    const { id, file, name, status, error, joins, out, autoLayout, detect, ...rest } = a;
+    const { id, file, name, status, error, joins, out, autoLayout, ...rest } = a;
     const { mode, cols, char_h, unsure, why, title, press, place, date, read, readNote, touched, known, part } = rest;
-    dbRun("articles", "readwrite", (s) => s.put({ id, file, name, status: status === "run" ? "wait" : status, error, joins, out, autoLayout, detect,
+    dbRun("articles", "readwrite", (s) => s.put({ id, file, name, status: status === "run" ? "wait" : status, error, joins, out, autoLayout,
       mode, cols, char_h, unsure, why, title, press, place, date, read, readNote, touched, known, part })).catch(storeFail);
   }
   function persistMeta() {
@@ -421,7 +422,7 @@
   addEventListener("scroll", () => { if (pinned && scrollY < pinned) pin(scrollY); }, { passive: true });
   wide.addEventListener("change", () => pin(0));
 
-  // 고른 기사를 오른쪽에 보인다 (기사가 없으면 예시).
+  // 고른 기사를 오른쪽에 보인다 (기사가 없으면 안내).
   function select(id) {
     if (state.cur !== id) { state.cur = id; persistMeta(); renderList(); }
     for (const u of state.urls) URL.revokeObjectURL(u);
@@ -434,8 +435,8 @@
     $("mode").hidden = !(a && a.status === "done");
     if (a) for (const m of ["edit", "asis"]) $("m-" + m).setAttribute("aria-pressed", String(a.mode === m));
     if (!a) {
-      state.images = { ...EXAMPLE };
-      $("cur-name").textContent = "예시 지면";
+      state.images = {};
+      $("cur-name").textContent = "";
       renderJoins(null);
       showTab("result");
       return;
@@ -446,8 +447,6 @@
     if (a.out && a.mode === "edit") {
       const o = a.out;
       state.images.result = blobUrl(o.result, "image/jpeg");
-      state.images.annotated = blobUrl(o.annotated, "image/jpeg");
-      if (a.detect) state.images.detect = blobUrl(a.detect, "image/jpeg");
       loadEditor(a);
     }
     renderJoins(a.mode === "edit" ? a : null);
@@ -494,7 +493,7 @@
         a.mode = "edit"; a.out = m.data; a.slot = p; a.why = ""; a.cols = m.data.cols; a.char_h = m.data.char_h;
         if (m.kind === "process" && !a.wasRead) a.read = m.data.read;
         delete m.data.read;
-        if (m.kind === "process") { a.autoLayout = m.data.layout_json; a.detect = m.data.detect; a.joins = {}; }
+        if (m.kind === "process") { a.autoLayout = m.data.layout_json; a.joins = {}; }
         if (a.thumb) URL.revokeObjectURL(a.thumb);
         a.thumb = URL.createObjectURL(new Blob([m.data.result], { type: "image/jpeg" }));
         if (m.kind === "process" && state.cur === a.id && state.tab === "orig") state.tab = "result";

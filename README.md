@@ -5,7 +5,6 @@
 
 - 편집 프로그램: `py/clip_editor/` (원본 저장소의 `clip_editor` 패키지)
 - 브라우저용 Python 실행기: [Pyodide](https://pyodide.org) 314.0.8 (MPL-2.0), 함께 실린 패키지 numpy (BSD-3-Clause), OpenCV (Apache-2.0), Pillow (MIT-CMU)
-- `example/` 의 지면은 시험용으로 만든 가짜 기사입니다.
 
 ## 로그인
 

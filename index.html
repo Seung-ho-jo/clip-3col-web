@@ -252,6 +252,8 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
 #login input { font: inherit; font-size: 16px; padding: 9px 11px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }
 #login p { margin: 0; min-height: 1.4em; font-size: 0.82rem; color: var(--muted); }
 .brand h1 { display: flex; align-items: center; } #logout { margin-left: auto; font-size: 0.7rem; }
+.blank { margin: 0; padding: 72px 16px; text-align: center; color: var(--muted); }
+#join-panel summary { cursor: pointer; font-weight: 600; } #join-panel[open] summary { margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -311,18 +313,16 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
 
     <main class="stage">
       <div class="stage-head">
-        <h2 id="cur-name">예시 지면</h2>
+        <h2 id="cur-name"></h2>
       </div>
 
       <p class="warn" id="warn" role="status" hidden></p>
 
-      <div class="tabs">
+      <div class="tabs" id="tabs" hidden>
         <div class="seg" role="tablist" aria-label="보기">
           <button role="tab" id="t-result" aria-selected="true" type="button">편집본</button>
           <button role="tab" id="t-orig" aria-selected="false" type="button">원본</button>
           <button role="tab" id="t-edit" aria-selected="false" type="button" disabled>영역 고치기</button>
-          <button role="tab" id="t-annot" aria-selected="false" type="button">다시 짠 줄</button>
-          <button role="tab" id="t-detect" aria-selected="false" type="button">감지 영역</button>
         </div>
         <div class="seg" role="group" aria-label="워드에 넣을 모양" id="mode" hidden>
           <button id="m-edit" type="button" aria-pressed="false">3단으로 편집</button>
@@ -330,7 +330,8 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
         </div>
       </div>
       <div class="viewer">
-        <img id="view" src="example/sample_3col.jpg" alt="3단 편집본">
+        <p class="blank" id="blank">왼쪽에 기사 이미지를 올리면 여기에 편집본이 나옵니다.</p>
+        <img id="view" alt="기사" hidden>
         <div id="editor" hidden>
           <div class="edit-bar" id="edit-types" role="toolbar" aria-label="영역 종류"></div>
           <div class="edit-bar">
@@ -344,12 +345,12 @@ button.pv-card:hover .pv-sheet { box-shadow: 0 0 0 2px var(--blue); }
           <canvas id="edit-canvas"></canvas>
         </div>
       </div>
-      <section class="panel" aria-labelledby="h-join" id="join-panel" hidden>
-        <h2 id="h-join">줄 이음 띄어쓰기 확인</h2>
+      <details class="panel" id="join-panel" hidden>
+        <summary>줄 이음 띄어쓰기 고치기 <span class="count" id="join-count"></span></summary>
         <p class="note">다시 짠 문단에서 원본 줄 끝과 다음 줄 첫 글자를 이은 자리입니다. 원본에서 단어가 끝났으면 '띄움', 단어 중간이면 '붙임'을 고르세요.</p>
         <div class="joins" id="joins"></div>
         <button class="primary" id="rebuild" type="button" disabled>바꾼 띄어쓰기로 다시 짜기</button>
-      </section>
+      </details>
 
     </main>
   </div>
