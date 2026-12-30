@@ -69,8 +69,11 @@
     else if (!no && m) no = m[1] + m[2];
     if (!no) return "";
     const sec = rest.match(/\(\s*([^()\n]*[가-힣][^()\n]*?)\s*\)/);
+    // 'B06면 경제 금융'처럼 괄호 없이 면 뒤에 적힌 구분
+    const bare = !sec && rest.match(new RegExp(`면[ \\t]+(${SECTION}(?:[ \\t·/]+[가-힣]{2,5})?)[ \\t]*(?:\\n|$)`));
     let page = no;
     if (/^[68]\d\d$/.test(page)) page = "B" + String(+page.slice(1));  // B02면의 B 를 6·8 로 읽은 것
+    if (bare) return placeOf(bare[1].replace(/\s+/g, " "), page);
     return placeOf(sec && squash(sec[1]).replace(/^[^가-힣]{1,3},과학/, "IT,과학"), page);
   }
   // '경제, 19면'. 구분 안의 쉼표는 점으로 바꿔 칸이 늘어 보이지 않게 한다 (IT,과학 → IT·과학)

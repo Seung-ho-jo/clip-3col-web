@@ -361,6 +361,19 @@ def is_rectangular(gray: np.ndarray, r: Rect) -> bool:
     return float(np.mean([rows_l, rows_r, cols_t, cols_b])) > 0.75
 
 
+def is_photo_row(gray: np.ndarray, r: Rect, ch: int) -> bool:
+    """높이가 다른 네모 사진 여러 장이 나란히 붙은 묶음 (통째로는 네모가 아니라서 누끼처럼 보인다 — donga_fiber)."""
+    dark = (gray[r.y0 : r.y1, r.x0 : r.x1] < 245).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(dark, connectivity=4)
+    parts = []
+    for k in range(1, n):
+        x, y, w, h, area = (int(v) for v in st[k])
+        b = Rect(r.x0 + x, r.y0 + y, r.x0 + x + w, r.y0 + y + h)
+        if w > 4 * ch and h > 4 * ch and area > 0.85 * w * h and is_rectangular(gray, b):
+            parts.append((b, area))
+    return len(parts) >= 2 and sum(a for _, a in parts) > 0.8 * int(dark.sum())
+
+
 MID_SUMMARY = "본문 중간 요약글 — 가까운 단 끝에 둔다"
 
 
@@ -485,6 +498,9 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
     for k, (r, ik) in enumerate(images):
         if ik != "portrait":
             continue
+        if is_photo_row(page.gray, r, ch):
+            images[k] = (r, "photo")
+            continue
         side = 2 * ch
         lft = page.ink[r.y0 : r.y1, max(0, r.x0 - side) : max(0, r.x0 - ch // 3)]
         rgt = page.ink[r.y0 : r.y1, min(page.w, r.x1 + ch // 3) : min(page.w, r.x1 + side)]
@@ -559,6 +575,9 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
             for row in _rows([b for b in leaves if info[b]["n"] <= 1 and 0.85 * tlh <= info[b]["lh"] <= 1.18 * tlh and b.h < 1.4 * tlh]):
                 u = _unite(row)
                 gap = max(u.y0 - title.y1, title.y0 - u.y1)
+                grown_t = _union(title, u)
+                if any(b not in row and info[b]["n"] >= 3 and b.overlaps_y(u) > 0.5 * u.h and b.overlaps_x(grown_t) > 0.5 * b.w for b in leaves):
+                    continue  # 옆에 본문 단이 나란하면 제목 줄이 아니라 단 맨 위 꼭지다 ('이주의 PICK' — donga_fiber)
                 if 0 <= gap < 1.0 * tlh and u.overlaps_x(title) > 0.6 * min(u.w, title.w) and abs(info[row[0]]["fill"] - info[trow[0]]["fill"]) < 0.12:
                     title = _union(title, u)
                     leaves = [b for b in leaves if b not in row]
@@ -849,7 +868,13 @@ def detect(path: str) -> tuple[Layout, Image.Image]:
             return (f.type == "block" and r.y0 >= title.y1 - 2 and r.y0 - title.y1 < 0.6 * title.h
                     and r.h < 0.6 * title.h and r.w < 0.25 * page.w
                     and len(detect_line_runs(tpage, r)) <= 1)
-        flow = [f for f in flow if not _under_title_label(f)]
+        labels = [f for f in flow if _under_title_label(f)]
+        flow = [f for f in flow if f not in labels]
+        for f in labels:  # 바로 아래가 본문이면 제목 낱말의 풀이다 → 제목에 붙여 남긴다 (donga_fiber)
+            below = [o for o in flow if o.rect.y0 >= f.rect.y1 and o.rect.overlaps_x(f.rect) > 0.5 * f.rect.w]
+            if (below and min(below, key=lambda o: o.rect.y0).type == "text"
+                    and title.x0 <= f.rect.x0 and f.rect.x1 <= title.x1):
+                title = _union(title, f.rect)
 
     # 블록 안에 통째로 들어 있는 그림은 블록으로 이미 붙으므로 따로 넣지 않는다(중복 방지)
     blocks_r = [f.rect for f in flow if f.type == "block"]
